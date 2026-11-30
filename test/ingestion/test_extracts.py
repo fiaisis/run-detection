@@ -438,3 +438,21 @@ def test_gem_extract_adds_runno(job_request):
     result = gem_extract(job_request, None)
 
     assert result.additional_values["runno"] == 12345  # noqa: PLR2004
+
+
+def test_gem_extract_detects_pdf_rietveld_mode(job_request):
+    """Tests that the extract detects PDF or Rietveld mode based on phase values from the dataset."""
+
+    #dataset mimicking PDF Mode with phase values
+    dataset = {
+        "mantid_workspace_1": {
+            "logs": {
+                "Phase_6m": {"value": [0]},
+                "Phase_T0": {"value": [800]},
+                "Phase_9m": {"value": [19836]},
+            }
+        }
+    }
+    result = gem_extract(job_request, dataset)
+
+    assert result.additional_values["mode"] == "PDF" # noqa: PLR2004

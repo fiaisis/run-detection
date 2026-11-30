@@ -44,13 +44,6 @@ def job_request():
     )
 
 
-def test_gem_mode_rule(job_request):
-    """Test for GEMModeRule."""
-    rule = GEMModeRule("PDF")
-    rule.verify(job_request)
-    assert job_request.additional_values["mode"] == "PDF"
-
-
 def test_gem_input_mode_rule(job_request):
     """Test for GEMInputModeRule."""
     rule = GEMInputModeRule("Summed")
