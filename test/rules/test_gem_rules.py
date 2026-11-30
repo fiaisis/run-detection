@@ -8,7 +8,6 @@ from rundetection.job_requests import JobRequest
 from rundetection.rules.gem_rules import (
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
-    GEMModeRule,
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,

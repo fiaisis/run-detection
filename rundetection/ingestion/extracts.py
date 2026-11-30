@@ -269,15 +269,22 @@ def gem_extract(job_request: JobRequest, dataset: Any) -> JobRequest:
 
     phase_6m = dataset.get("matnid_workspace_1").get("logs").get("Phase_6m").get("value")[0]
     phase_9m = dataset.get("matnid_workspace_1").get("logs").get("Phase_9m").get("value")[0]
-    phase_T0 = dataset.get("matnid_workspace_1").get("logs").get("Phase_T0").get("value")[0]
+    phase_t0 = dataset.get("matnid_workspace_1").get("logs").get("Phase_T0").get("value")[0]
 
-    if (phase_6m == 0 and
-        phase_T0 == 800 and
-        phase_9m == 19836):
+    pdf_6m = 0
+    pdf_t0 = 800
+    pdf_9m = 19836
+    rietveld_6m = 500
+    rietveld_t0 = 1300
+    rietveld_9m = 320
+
+    if (phase_6m == pdf_6m and
+        phase_t0 == pdf_t0 and
+        phase_9m == pdf_9m):
             job_request.additional_values["mode"] = "PDF"
-    elif (phase_6m == 500 and
-          phase_T0 == 1300 and
-          phase_9m == 320):
+    elif (phase_6m == rietveld_6m and
+          phase_t0 == rietveld_t0 and
+          phase_9m == rietveld_9m):
             job_request.additional_values["mode"] = "Rietveld"
 
     return job_request
