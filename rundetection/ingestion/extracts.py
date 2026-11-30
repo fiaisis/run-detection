@@ -267,9 +267,9 @@ def gem_extract(job_request: JobRequest, dataset: Any) -> JobRequest:
     job_request.additional_values["runno"] = job_request.run_number
     job_request.additional_values["cycle"] = get_cycle_string_from_path(job_request.filepath)
 
-    phase_6m = dataset.get("matnid_workspace_1").get("logs").get("Phase_6m").get("value")[0]
-    phase_9m = dataset.get("matnid_workspace_1").get("logs").get("Phase_9m").get("value")[0]
-    phase_t0 = dataset.get("matnid_workspace_1").get("logs").get("Phase_T0").get("value")[0]
+    phase_6m = dataset.get("mantid_workspace_1").get("logs").get("Phase_6m").get("value")[0]
+    phase_9m = dataset.get("mantid_workspace_1").get("logs").get("Phase_9m").get("value")[0]
+    phase_t0 = dataset.get("mantid_workspace_1").get("logs").get("Phase_T0").get("value")[0]
 
     pdf_6m = 0
     pdf_t0 = 800
