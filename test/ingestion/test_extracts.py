@@ -442,8 +442,7 @@ def test_gem_extract_adds_runno(job_request):
 
 def test_gem_extract_detects_pdf_rietveld_mode(job_request):
     """Tests that the extract detects PDF or Rietveld mode based on phase values from the dataset."""
-
-    #dataset mimicking PDF Mode with phase values
+    # dataset mimicking PDF Mode with phase values
     dataset = {
         "mantid_workspace_1": {
             "logs": {
@@ -455,4 +454,4 @@ def test_gem_extract_detects_pdf_rietveld_mode(job_request):
     }
     result = gem_extract(job_request, dataset)
 
-    assert result.additional_values["mode"] == "PDF" # noqa: PLR2004
+    assert result.additional_values["mode"] == "PDF"

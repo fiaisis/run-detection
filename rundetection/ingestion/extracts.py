@@ -278,14 +278,10 @@ def gem_extract(job_request: JobRequest, dataset: Any) -> JobRequest:
     rietveld_t0 = 1300
     rietveld_9m = 320
 
-    if (phase_6m == pdf_6m and
-        phase_t0 == pdf_t0 and
-        phase_9m == pdf_9m):
-            job_request.additional_values["mode"] = "PDF"
-    elif (phase_6m == rietveld_6m and
-          phase_t0 == rietveld_t0 and
-          phase_9m == rietveld_9m):
-            job_request.additional_values["mode"] = "Rietveld"
+    if phase_6m == pdf_6m and phase_t0 == pdf_t0 and phase_9m == pdf_9m:
+        job_request.additional_values["mode"] = "PDF"
+    elif phase_6m == rietveld_6m and phase_t0 == rietveld_t0 and phase_9m == rietveld_9m:
+        job_request.additional_values["mode"] = "Rietveld"
 
     return job_request
 
