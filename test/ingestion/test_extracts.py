@@ -468,4 +468,3 @@ def test_gem_extract_rietveld(job_request):
         result = gem_extract(job_request, dataset)
 
     assert result.additional_values["mode"] == "Rietveld"
-    
