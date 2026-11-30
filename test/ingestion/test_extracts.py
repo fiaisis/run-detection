@@ -441,7 +441,8 @@ def test_gem_extract(job_request):
             }
         }
     }
-    result = gem_extract(job_request, dataset)
+    with patch("rundetection.ingestion.extracts.get_cycle_string_from_path", return_value="cycle_24_5"):
+        result = gem_extract(job_request, dataset)
 
     assert result.additional_values["mode"] == "PDF"
     assert result.additional_values["runno"] == 12345  # noqa: PLR2004
