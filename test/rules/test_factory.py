@@ -18,7 +18,6 @@ from rundetection.rules.factory import rule_factory
 from rundetection.rules.gem_rules import (
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
-    GEMModeRule,
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
@@ -97,7 +96,6 @@ def assert_correct_rule(name: str, value: Any, rule_type: type[Rule]):
             {"start_tof": 20000, "end_tof": 85000, "bin_width": 10, "L": 56.4},
             IMATNgemToFRule,
         ),
-        ("gemmode", "PDF", GEMModeRule),
         ("geminputmode", "Summed", GEMInputModeRule),
         ("gemvannorm", True, GEMVanNormRule),
         ("gemdoabsorbcorrections", True, GEMDoAbsorbCorrectionsRule),

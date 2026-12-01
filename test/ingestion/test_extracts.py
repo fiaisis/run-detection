@@ -426,15 +426,45 @@ def test_vesuvio_extract_adds_runno(job_request):
     assert result.additional_values["runno"] == 12345  # noqa: PLR2004
 
 
-def test_gem_extract_add_cycle(job_request):
-    """Tests that extract adds cycle to GEM jobs."""
-    result = gem_extract(job_request, None)
+def test_gem_extract_pdf(job_request):
+    """
+    Tests that the GEM extract detects PDF or Rietveld mode based on phase values from the dataset, adds the runno
+    and cycle to the job request's additional values.
+    """
+    # dataset mimicking PDF Mode with phase values
+    dataset = {
+        "mantid_workspace_1": {
+            "logs": {
+                "Phase_6m": {"value": [0]},
+                "Phase_T0": {"value": [800]},
+                "Phase_9m": {"value": [19836]},
+            }
+        }
+    }
+    with patch("rundetection.ingestion.extracts.get_cycle_string_from_path", return_value="cycle_24_5"):
+        result = gem_extract(job_request, dataset)
 
+    assert result.additional_values["mode"] == "PDF"
+    assert result.additional_values["runno"] == 12345  # noqa: PLR2004
     assert result.additional_values["cycle"] == "cycle_24_5"
 
 
-def test_gem_extract_adds_runno(job_request):
-    """Tests that extract adds runno to GEM jobs."""
-    result = gem_extract(job_request, None)
+def test_gem_extract_rietveld(job_request):
+    """
+    Tests that the GEM extract detects PDF or Rietveld mode based on phase values from the dataset, adds the runno
+    and cycle to the job request's additional values.
+    """
+    # dataset mimicking Rietveld Mode with phase values
+    dataset = {
+        "mantid_workspace_1": {
+            "logs": {
+                "Phase_6m": {"value": [500]},
+                "Phase_T0": {"value": [1300]},
+                "Phase_9m": {"value": [320]},
+            }
+        }
+    }
+    with patch("rundetection.ingestion.extracts.get_cycle_string_from_path", return_value="cycle_24_5"):
+        result = gem_extract(job_request, dataset)
 
-    assert result.additional_values["runno"] == 12345  # noqa: PLR2004
+    assert result.additional_values["mode"] == "Rietveld"

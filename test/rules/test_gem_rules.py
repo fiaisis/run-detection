@@ -8,7 +8,6 @@ from rundetection.job_requests import JobRequest
 from rundetection.rules.gem_rules import (
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
-    GEMModeRule,
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
@@ -42,13 +41,6 @@ def job_request():
         instrument="mari",
         experiment_number="",
     )
-
-
-def test_gem_mode_rule(job_request):
-    """Test for GEMModeRule."""
-    rule = GEMModeRule("PDF")
-    rule.verify(job_request)
-    assert job_request.additional_values["mode"] == "PDF"
 
 
 def test_gem_input_mode_rule(job_request):
