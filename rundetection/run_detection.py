@@ -78,18 +78,6 @@ def managed_channel(queue_name: str) -> Generator[BlockingChannel, None, None]:
             channel.connection.close()
 
 
-@contextmanager
-def producer(queue_name: str) -> Generator[BlockingChannel, None, None]:
-    """
-    Open a publisher channel and enable RabbitMQ publisher confirms.
-    :param queue_name: The name of the destination queue and its bound exchange.
-    :return: A context manager yielding the blocking channel with publisher confirms enabled.
-    """
-    with managed_channel(queue_name) as channel:
-        channel.confirm_delivery()
-        yield channel
-
-
 def get_next_message(channel: BlockingChannel, queue_name: str) -> tuple[int, bytes] | None:
     """
     Get one message from RabbitMQ without acknowledging it.
@@ -125,19 +113,21 @@ def process_message(body: bytes) -> MessageResult:
         run = ingest(data_path)
         specification = InstrumentSpecification(run.instrument)
         specification.verify(run)
-        if run.will_reduce:
-            logger.info("Specification met for run: %s", run)
-            return MessageResult(job_requests=(run, *run.additional_requests))
-        logger.info("Specification not met, skipping run: %s", run)
     except InterruptedError:
         raise
     except ReductionMetadataError:
         logger.exception("Problem with metadata, cannot reduce, skipping message")
+        return MessageResult()
     except Exception:
         logger.exception("Problem processing message: %s", body)
         return MessageResult(retry_message=body or None)
 
-    return MessageResult()
+    if not run.will_reduce:
+        logger.info("Specification not met, skipping run: %s", run)
+        return MessageResult()
+
+    logger.info("Specification met for run: %s", run)
+    return MessageResult(job_requests=(run, *run.additional_requests))
 
 
 def process_messages(watched_files_channel: BlockingChannel, failed_watched_files_channel: BlockingChannel) -> None:
@@ -196,7 +186,8 @@ def publish_messages[Message](messages: Sequence[Message], queue_name: str, enco
     if not messages:
         return
 
-    with producer(queue_name) as channel:
+    with managed_channel(queue_name) as channel:
+        channel.confirm_delivery()
         for message in messages:
             body = encode(message)
             logger.info("Publishing message to %s", queue_name)

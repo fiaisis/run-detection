@@ -222,13 +222,13 @@ def test_ack_without_publication(from_failure_queue, processing_error):
     with (
         patch("rundetection.run_detection.ingest", side_effect=processing_error) as ingest_file,
         patch("rundetection.run_detection.InstrumentSpecification"),
-        patch("rundetection.run_detection.producer") as make_producer,
+        patch("rundetection.run_detection.get_channel") as open_channel,
     ):
         ingest_file.return_value = Mock(will_reduce=False)
         process_messages(consumer, failure_consumer)
 
     ingest_file.assert_called_once_with(Path("/archive/run.nxs"))
-    make_producer.assert_not_called()
+    open_channel.assert_not_called()
     source.basic_ack.assert_called_once_with(1)
     other.basic_ack.assert_not_called()
 
