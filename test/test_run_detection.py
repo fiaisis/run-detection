@@ -3,7 +3,6 @@
 import logging
 import unittest
 from pathlib import Path
-from queue import SimpleQueue
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -34,7 +33,6 @@ def test_process_message(
     :param mock_ingest: Mock ingest function
     :return: None.
     """
-    pending_scheduled_jobs_queue = SimpleQueue()
     mock_additional_request = MagicMock(spec=JobRequest)
     mock_request = JobRequest(
         1,
@@ -54,22 +52,21 @@ def test_process_message(
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message(b"some/path/nexus.nxs", pending_scheduled_jobs_queue, SimpleQueue(), is_retry=False)
+    result = process_message(b"some/path/nexus.nxs", is_retry=False)
 
-    assert pending_scheduled_jobs_queue.get() == mock_request
-    assert pending_scheduled_jobs_queue.get() == mock_additional_request
+    assert result.job_requests == (mock_request, mock_additional_request)
+    assert result.retry_message is None
 
 
 @patch("rundetection.run_detection.ingest")
 @patch("rundetection.run_detection.InstrumentSpecification")
 def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     """
-    Test process message does not update the notification queue if spec fails to verify
+    Test that a run that does not meet the specification produces no job requests.
     :param mock_instrument_spec: Mock Spec class
     :param mock_ingest: Mock ingest function
     :return: None.
     """
-    pending_scheduled_jobs_queue = SimpleQueue()
     mock_additional_request = MagicMock(spec=JobRequest)
     mock_request = JobRequest(
         1,
@@ -90,9 +87,23 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message(b"some/path/nexus.nxs", pending_scheduled_jobs_queue, SimpleQueue(), is_retry=False)
+    result = process_message(b"some/path/nexus.nxs", is_retry=False)
 
-    assert pending_scheduled_jobs_queue.empty()
+    assert not result.job_requests
+    assert result.retry_message is None
+
+
+@pytest.mark.parametrize("is_retry", [False, True])
+@patch("rundetection.run_detection.ingest", side_effect=ReductionMetadataError)
+def test_process_message_with_invalid_metadata(mock_ingest, is_retry):
+    """Only retain the invalid metadata message when it is already on the retry path."""
+    body = b"/archive/run.nxs"
+
+    result = process_message(body, is_retry=is_retry)
+
+    mock_ingest.assert_called_once_with(Path(body.decode()))
+    assert not result.job_requests
+    assert result.retry_message == (body if is_retry else None)
 
 
 @pytest.mark.parametrize("from_failure_queue", [False, True])

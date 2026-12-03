@@ -8,8 +8,8 @@ import sys
 import time
 import typing
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from queue import SimpleQueue
 
 from pika import BasicProperties, BlockingConnection, ConnectionParameters, DeliveryMode, PlainCredentials  # type: ignore
 
@@ -20,7 +20,7 @@ from rundetection.rules.enginx_rules import build_enginx_run_number_cycle_map
 from rundetection.specifications import InstrumentSpecification
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Callable, Generator, Sequence
 
     from pika.adapters.blocking_connection import BlockingChannel  # type: ignore
 
@@ -104,21 +104,21 @@ def get_next_message(channel: BlockingChannel, queue_name: str) -> tuple[int, by
     return method_frame.delivery_tag, body
 
 
-def process_message(
-    body: bytes,
-    pending_scheduled_jobs_queue: SimpleQueue[JobRequest],
-    pending_failed_watched_files_queue: SimpleQueue[bytes],
-    *,
-    is_retry: bool,
-) -> None:
+@dataclass(frozen=True)
+class MessageResult:
+    """Job requests or a file message to publish after processing an input."""
+
+    job_requests: tuple[JobRequest, ...] = ()
+    retry_message: bytes | None = None
+
+
+def process_message(body: bytes, *, is_retry: bool) -> MessageResult:
     """
-    Check the file against its instrument specification and collect any job requests.
-    Save failed file messages for retry, except new files rejected for invalid metadata.
+    Check the file against its instrument specification and return any job requests.
+    Return failed file messages for retry, except new files rejected for invalid metadata.
     :param body: The message body containing the instrument data file path.
-    :param pending_scheduled_jobs_queue: The local queue for job requests.
-    :param pending_failed_watched_files_queue: The local queue for file messages that need a retry.
     :param is_retry: Whether the message came from the failed watched files queue.
-    :return: None.
+    :return: The job requests or retry message to publish.
     """
     try:
         data_path = Path(body.decode())
@@ -128,11 +128,8 @@ def process_message(
         specification.verify(run)
         if run.will_reduce:
             logger.info("Specification met for run: %s", run)
-            pending_scheduled_jobs_queue.put(run)
-            for request in run.additional_requests:
-                pending_scheduled_jobs_queue.put(request)
-        else:
-            logger.info("Specification not met, skipping run: %s", run)
+            return MessageResult(job_requests=(run, *run.additional_requests))
+        logger.info("Specification not met, skipping run: %s", run)
     except InterruptedError:
         raise
     except Exception as exc:
@@ -140,8 +137,9 @@ def process_message(
             logger.exception("Problem with metadata, cannot reduce, skipping message")
         else:
             logger.exception("Problem processing message: %s", body)
-            if body:
-                pending_failed_watched_files_queue.put(body)
+            return MessageResult(retry_message=body or None)
+
+    return MessageResult()
 
 
 def process_messages(watched_files_channel: BlockingChannel, failed_watched_files_channel: BlockingChannel) -> None:
@@ -152,13 +150,13 @@ def process_messages(watched_files_channel: BlockingChannel, failed_watched_file
     :param failed_watched_files_channel: The blocking channel for previously failed file messages.
     :return: None.
     """
-    pending_scheduled_jobs_queue: SimpleQueue[JobRequest] = SimpleQueue()
-    pending_failed_watched_files_queue: SimpleQueue[bytes] = SimpleQueue()
+    pending_scheduled_jobs: list[JobRequest] = []
+    pending_failed_watched_files: list[bytes] = []
     pending_acknowledgments: list[tuple[BlockingChannel, int]] = []
 
-    for channel, queue_name in (
-        (watched_files_channel, WATCHED_FILES_QUEUE_NAME),
-        (failed_watched_files_channel, FAILED_WATCHED_FILES_QUEUE_NAME),
+    for channel, queue_name, is_retry in (
+        (watched_files_channel, WATCHED_FILES_QUEUE_NAME, False),
+        (failed_watched_files_channel, FAILED_WATCHED_FILES_QUEUE_NAME, True),
     ):
         message = get_next_message(channel, queue_name)
         if message is None:
@@ -166,43 +164,39 @@ def process_messages(watched_files_channel: BlockingChannel, failed_watched_file
 
         delivery_tag, body = message
         try:
-            process_message(
-                body,
-                pending_scheduled_jobs_queue,
-                pending_failed_watched_files_queue,
-                is_retry=queue_name != WATCHED_FILES_QUEUE_NAME,
-            )
+            result = process_message(body, is_retry=is_retry)
         except InterruptedError:
             logger.info("Processing interrupted, returning message %s to %s", delivery_tag, queue_name)
             channel.basic_nack(delivery_tag, requeue=True)
             raise
+        pending_scheduled_jobs.extend(result.job_requests)
+        if result.retry_message is not None:
+            pending_failed_watched_files.append(result.retry_message)
         pending_acknowledgments.append((channel, delivery_tag))
 
     publish_messages(
-        pending_scheduled_jobs_queue, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
+        pending_scheduled_jobs, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
     )
-    publish_messages(pending_failed_watched_files_queue, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
+    publish_messages(pending_failed_watched_files, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
 
     for channel, delivery_tag in pending_acknowledgments:
         channel.basic_ack(delivery_tag)
 
 
-def publish_messages[Message](
-    messages: SimpleQueue[Message], queue_name: str, encode: Callable[[Message], bytes]
-) -> None:
+def publish_messages[Message](messages: Sequence[Message], queue_name: str, encode: Callable[[Message], bytes]) -> None:
     """
-    Drain the local queue and wait for RabbitMQ to confirm each publication.
-    :param messages: The local queue of messages to publish.
+    Publish the collected messages and wait for RabbitMQ to confirm each publication.
+    :param messages: The messages to publish in order.
     :param queue_name: The name of the destination queue and its bound exchange.
     :param encode: The function that converts a queued message to its RabbitMQ body.
     :return: None.
     """
-    if messages.empty():
+    if not messages:
         return
 
     with producer(queue_name) as channel:
-        while not messages.empty():
-            body = encode(messages.get())
+        for message in messages:
+            body = encode(message)
             logger.info("Publishing message to %s", queue_name)
             channel.basic_publish(
                 queue_name,
