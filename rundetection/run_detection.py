@@ -112,12 +112,11 @@ class MessageResult:
     retry_message: bytes | None = None
 
 
-def process_message(body: bytes, *, is_retry: bool) -> MessageResult:
+def process_message(body: bytes) -> MessageResult:
     """
     Check the file against its instrument specification and return any job requests.
-    Return failed file messages for retry, except new files rejected for invalid metadata.
+    Return failed file messages for retry, except files rejected for invalid reduction metadata.
     :param body: The message body containing the instrument data file path.
-    :param is_retry: Whether the message came from the failed watched files queue.
     :return: The job requests or retry message to publish.
     """
     try:
@@ -132,12 +131,11 @@ def process_message(body: bytes, *, is_retry: bool) -> MessageResult:
         logger.info("Specification not met, skipping run: %s", run)
     except InterruptedError:
         raise
-    except Exception as exc:
-        if not is_retry and isinstance(exc, ReductionMetadataError):
-            logger.exception("Problem with metadata, cannot reduce, skipping message")
-        else:
-            logger.exception("Problem processing message: %s", body)
-            return MessageResult(retry_message=body or None)
+    except ReductionMetadataError:
+        logger.exception("Problem with metadata, cannot reduce, skipping message")
+    except Exception:
+        logger.exception("Problem processing message: %s", body)
+        return MessageResult(retry_message=body or None)
 
     return MessageResult()
 
@@ -154,9 +152,9 @@ def process_messages(watched_files_channel: BlockingChannel, failed_watched_file
     pending_failed_watched_files: list[bytes] = []
     pending_acknowledgments: list[tuple[BlockingChannel, int]] = []
 
-    for channel, queue_name, is_retry in (
-        (watched_files_channel, WATCHED_FILES_QUEUE_NAME, False),
-        (failed_watched_files_channel, FAILED_WATCHED_FILES_QUEUE_NAME, True),
+    for channel, queue_name in (
+        (watched_files_channel, WATCHED_FILES_QUEUE_NAME),
+        (failed_watched_files_channel, FAILED_WATCHED_FILES_QUEUE_NAME),
     ):
         message = get_next_message(channel, queue_name)
         if message is None:
@@ -164,7 +162,7 @@ def process_messages(watched_files_channel: BlockingChannel, failed_watched_file
 
         delivery_tag, body = message
         try:
-            result = process_message(body, is_retry=is_retry)
+            result = process_message(body)
         except InterruptedError:
             logger.info("Processing interrupted, returning message %s to %s", delivery_tag, queue_name)
             channel.basic_nack(delivery_tag, requeue=True)

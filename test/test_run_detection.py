@@ -52,7 +52,7 @@ def test_process_message(
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    result = process_message(b"some/path/nexus.nxs", is_retry=False)
+    result = process_message(b"some/path/nexus.nxs")
 
     assert result.job_requests == (mock_request, mock_additional_request)
     assert result.retry_message is None
@@ -87,23 +87,10 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    result = process_message(b"some/path/nexus.nxs", is_retry=False)
+    result = process_message(b"some/path/nexus.nxs")
 
     assert not result.job_requests
     assert result.retry_message is None
-
-
-@pytest.mark.parametrize("is_retry", [False, True])
-@patch("rundetection.run_detection.ingest", side_effect=ReductionMetadataError)
-def test_process_message_with_invalid_metadata(mock_ingest, is_retry):
-    """Only retain the invalid metadata message when it is already on the retry path."""
-    body = b"/archive/run.nxs"
-
-    result = process_message(body, is_retry=is_retry)
-
-    mock_ingest.assert_called_once_with(Path(body.decode()))
-    assert not result.job_requests
-    assert result.retry_message == (body if is_retry else None)
 
 
 @pytest.mark.parametrize("from_failure_queue", [False, True])
@@ -222,12 +209,15 @@ def test_processing_interruption_requeues(mock_process, from_failure_queue):
     source.basic_ack.assert_not_called()
 
 
+@pytest.mark.parametrize("from_failure_queue", [False, True])
 @pytest.mark.parametrize("processing_error", [None, ReductionMetadataError])
-def test_ack_without_publication(processing_error):
-    """A non-reducible ingress delivery can be acknowledged immediately."""
+def test_ack_without_publication(from_failure_queue, processing_error):
+    """Acknowledge files that cannot be reduced from either queue without publishing."""
     consumer, failure_consumer = Mock(), Mock()
-    consumer.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
+    consumer.basic_get.return_value = (None, None, None)
     failure_consumer.basic_get.return_value = (None, None, None)
+    source, other = (failure_consumer, consumer) if from_failure_queue else (consumer, failure_consumer)
+    source.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
 
     with (
         patch("rundetection.run_detection.ingest", side_effect=processing_error) as ingest_file,
@@ -237,9 +227,10 @@ def test_ack_without_publication(processing_error):
         ingest_file.return_value = Mock(will_reduce=False)
         process_messages(consumer, failure_consumer)
 
+    ingest_file.assert_called_once_with(Path("/archive/run.nxs"))
     make_producer.assert_not_called()
-    consumer.basic_ack.assert_called_once_with(1)
-    failure_consumer.basic_ack.assert_not_called()
+    source.basic_ack.assert_called_once_with(1)
+    other.basic_ack.assert_not_called()
 
 
 def test_start_run_detection_reconnects_after_error():
