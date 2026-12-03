@@ -151,6 +151,45 @@ def test_ack_waits_for_confirmed_publication(from_failure_queue, processing_fail
     publisher.connection.close.assert_called_once_with()
 
 
+@pytest.mark.parametrize("failure_publish_succeeds", [True, False])
+def test_ack_waits_for_both_inputs(failure_publish_succeeds):
+    """Only acknowledge the two inputs after the job request and failure message are confirmed."""
+    ingress, retry, job_publisher, failure_publisher = (Mock() for _ in range(4))
+    ingress.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/new.nxs")
+    retry.basic_get.return_value = (Mock(delivery_tag=2), None, b"/archive/retry.nxs")
+
+    def process(path, notifications):
+        if path == "/archive/retry.nxs":
+            raise RuntimeError
+        request = Mock(run_number=1)
+        request.to_json_string.return_value = "{}"
+        notifications.put(request)
+
+    def publish_failure(*args, **kwargs):
+        job_publisher.basic_publish.assert_called_once()
+        ingress.basic_ack.assert_not_called()
+        retry.basic_ack.assert_not_called()
+        if not failure_publish_succeeds:
+            raise NackError([])
+
+    failure_publisher.basic_publish.side_effect = publish_failure
+    with (
+        patch("rundetection.run_detection.process_message", side_effect=process),
+        patch("rundetection.run_detection.get_channel", side_effect=[job_publisher, failure_publisher]),
+    ):
+        if failure_publish_succeeds:
+            process_messages(ingress, retry)
+            ingress.basic_ack.assert_called_once_with(1)
+            retry.basic_ack.assert_called_once_with(2)
+        else:
+            with pytest.raises(NackError):
+                process_messages(ingress, retry)
+            ingress.basic_ack.assert_not_called()
+            retry.basic_ack.assert_not_called()
+
+    failure_publisher.basic_publish.assert_called_once()
+
+
 @pytest.mark.parametrize("from_failure_queue", [False, True])
 @patch("rundetection.run_detection.process_message", side_effect=InterruptedError)
 def test_processing_interruption_requeues(mock_process, from_failure_queue):
