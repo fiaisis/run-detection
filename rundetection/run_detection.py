@@ -92,10 +92,14 @@ def producer(queue_name: str) -> Generator[BlockingChannel, None, None]:
 
 def process_message(message: str, notification_queue: SimpleQueue[JobRequest]) -> None:
     """
-    Process the incoming message. If the message should result in an upstream notification, it will put the message on
-    the given notification queue
-    :param message: The message to process
-    :param notification_queue: The notification queue to update
+    Read the instrument data file named in the message and check whether the run qualifies for reduction.
+
+    Load the run metadata from the file and apply the instrument's reduction rules. If the run qualifies,
+    add its reduction job and any additional jobs to the local notification queue. A run that fails
+    the rules adds no jobs. The caller sends any queued jobs to RabbitMQ.
+
+    :param message: The path to the instrument data file.
+    :param notification_queue: The local queue to receive jobs for publication.
     :return: None.
     """
     logger.info("Proccessing message: %s", message)
@@ -159,7 +163,18 @@ def process_delivery(channel: BlockingChannel, queue_name: str) -> None:
 
 def process_messages(channel: BlockingChannel, failure_channel: BlockingChannel) -> None:
     """
-    Process at most one delivery from the ingress queue and one from the failure queue.
+    Try one new file from the ingress queue, then one previously failed file from the failure queue.
+
+    For each file, read its metadata and apply the instrument's reduction rules. If the file qualifies,
+    send every resulting job to the queue used by reduction workers. If processing fails, send the
+    file path to the failure queue for a later retry. A run that needs no reduction generates no jobs.
+    A new file with a reduction metadata error is logged and skipped.
+
+    Once RabbitMQ confirms any required outputs, acknowledge the original message. The acknowledgment
+    tells RabbitMQ it can remove that message. If publishing fails, the original stays unacknowledged
+    and RabbitMQ can deliver it again when the connection closes. An interruption during file processing
+    explicitly returns the message to its source queue and stops the current pass.
+
     :param channel: The blocking channel for the ingress queue.
     :param failure_channel: The blocking channel for the failure queue.
     :return: None.
