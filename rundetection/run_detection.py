@@ -90,100 +90,101 @@ def producer(queue_name: str) -> Generator[BlockingChannel, None, None]:
         yield channel
 
 
-def process_message(message: str, pending_scheduled_jobs_queue: SimpleQueue[JobRequest]) -> None:
+def get_next_message(channel: BlockingChannel, queue_name: str) -> tuple[int, bytes] | None:
     """
-    Process the incoming message. If the message should result in an upstream notification, it will put the message on
-    the local queue of job requests to publish
-    :param message: The message to process
-    :param pending_scheduled_jobs_queue: The local queue of job requests to publish
-    :return: None.
-    """
-    logger.info("Proccessing message: %s", message)
-    data_path = Path(message)
-    run = ingest(data_path)
-    specification = InstrumentSpecification(run.instrument)
-    specification.verify(run)
-    if run.will_reduce:
-        logger.info("specification met for run: %s", run)
-        pending_scheduled_jobs_queue.put(run)
-        for request in run.additional_requests:
-            pending_scheduled_jobs_queue.put(request)
-    else:
-        logger.info("Specification not met, skipping run: %s", run)
-
-
-def process_next_file_message(
-    channel: BlockingChannel,
-    queue_name: str,
-    pending_scheduled_jobs_queue: SimpleQueue[JobRequest],
-    pending_failed_watched_files_queue: SimpleQueue[bytes],
-) -> int | None:
-    """
-    Read one file message and collect its job requests or a failure message for publication.
-    If processing is interrupted, return the message to its source queue and raise the error.
+    Get one message from RabbitMQ without acknowledging it.
     :param channel: The blocking channel for the source queue.
     :param queue_name: The source queue name.
-    :param pending_scheduled_jobs_queue: The local queue for job requests.
-    :param pending_failed_watched_files_queue: The local queue for file messages that need a retry.
-    :return: The delivery tag to acknowledge after publishing, or None if the source queue is empty.
+    :return: The delivery tag and message body, or None if the queue is empty.
     """
     method_frame, _, body = channel.basic_get(queue_name)
     if method_frame is None:
         return None
 
-    delivery_tag: int = method_frame.delivery_tag
+    return method_frame.delivery_tag, body
+
+
+def process_message(
+    body: bytes,
+    pending_scheduled_jobs_queue: SimpleQueue[JobRequest],
+    pending_failed_watched_files_queue: SimpleQueue[bytes],
+    *,
+    is_retry: bool,
+) -> None:
+    """
+    Check the file against its instrument specification and collect any job requests.
+    Save failed file messages for retry, except new files rejected for invalid metadata.
+    :param body: The message body containing the instrument data file path.
+    :param pending_scheduled_jobs_queue: The local queue for job requests.
+    :param pending_failed_watched_files_queue: The local queue for file messages that need a retry.
+    :param is_retry: Whether the message came from the failed watched files queue.
+    :return: None.
+    """
     try:
-        process_message(body.decode(), pending_scheduled_jobs_queue)
+        data_path = Path(body.decode())
+        logger.info("Processing file: %s", data_path)
+        run = ingest(data_path)
+        specification = InstrumentSpecification(run.instrument)
+        specification.verify(run)
+        if run.will_reduce:
+            logger.info("Specification met for run: %s", run)
+            pending_scheduled_jobs_queue.put(run)
+            for request in run.additional_requests:
+                pending_scheduled_jobs_queue.put(request)
+        else:
+            logger.info("Specification not met, skipping run: %s", run)
     except InterruptedError:
-        logger.info("Process interrupted, nacking message %s", delivery_tag)
-        channel.basic_nack(delivery_tag, requeue=True)
         raise
     except Exception as exc:
-        if queue_name == WATCHED_FILES_QUEUE_NAME and isinstance(exc, ReductionMetadataError):
+        if not is_retry and isinstance(exc, ReductionMetadataError):
             logger.exception("Problem with metadata, cannot reduce, skipping message")
         else:
             logger.exception("Problem processing message: %s", body)
             if body:
                 pending_failed_watched_files_queue.put(body)
 
-    return delivery_tag
 
-
-def process_watched_files(
-    watched_files_channel: BlockingChannel, failed_watched_files_channel: BlockingChannel
-) -> None:
+def process_messages(watched_files_channel: BlockingChannel, failed_watched_files_channel: BlockingChannel) -> None:
     """
-    Process at most one new file and one retry, collecting their outputs in shared local queues.
-    Acknowledge both input messages once RabbitMQ confirms all job requests and failure messages.
-    If publication fails, leave the inputs available for redelivery when the connections close.
+    Read and process at most one new file message and one retry.
+    Publish the collected outputs before acknowledging either input.
     :param watched_files_channel: The blocking channel for new file messages.
     :param failed_watched_files_channel: The blocking channel for previously failed file messages.
     :return: None.
     """
     pending_scheduled_jobs_queue: SimpleQueue[JobRequest] = SimpleQueue()
     pending_failed_watched_files_queue: SimpleQueue[bytes] = SimpleQueue()
-    ingress_tag = process_next_file_message(
-        watched_files_channel,
-        WATCHED_FILES_QUEUE_NAME,
-        pending_scheduled_jobs_queue,
-        pending_failed_watched_files_queue,
-    )
-    failure_tag = process_next_file_message(
-        failed_watched_files_channel,
-        FAILED_WATCHED_FILES_QUEUE_NAME,
-        pending_scheduled_jobs_queue,
-        pending_failed_watched_files_queue,
-    )
+    pending_acknowledgments: list[tuple[BlockingChannel, int]] = []
+
+    for channel, queue_name in (
+        (watched_files_channel, WATCHED_FILES_QUEUE_NAME),
+        (failed_watched_files_channel, FAILED_WATCHED_FILES_QUEUE_NAME),
+    ):
+        message = get_next_message(channel, queue_name)
+        if message is None:
+            continue
+
+        delivery_tag, body = message
+        try:
+            process_message(
+                body,
+                pending_scheduled_jobs_queue,
+                pending_failed_watched_files_queue,
+                is_retry=queue_name != WATCHED_FILES_QUEUE_NAME,
+            )
+        except InterruptedError:
+            logger.info("Processing interrupted, returning message %s to %s", delivery_tag, queue_name)
+            channel.basic_nack(delivery_tag, requeue=True)
+            raise
+        pending_acknowledgments.append((channel, delivery_tag))
 
     publish_messages(
         pending_scheduled_jobs_queue, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
     )
     publish_messages(pending_failed_watched_files_queue, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
 
-    if ingress_tag is not None:
-        watched_files_channel.basic_ack(ingress_tag)
-    if failure_tag is not None:
-        failed_watched_files_channel.basic_ack(failure_tag)
+    for channel, delivery_tag in pending_acknowledgments:
+        channel.basic_ack(delivery_tag)
 
 
 def publish_messages[Message](
@@ -229,7 +230,7 @@ def start_run_detection() -> None:
                 watched_files_channel.basic_qos(prefetch_count=1)
                 failed_watched_files_channel.basic_qos(prefetch_count=1)
                 while True:
-                    process_watched_files(watched_files_channel, failed_watched_files_channel)
+                    process_messages(watched_files_channel, failed_watched_files_channel)
                     time.sleep(0.1)
         except Exception:
             logger.exception("Uncaught error occurred in main loop. Restarting in 30 seconds...")

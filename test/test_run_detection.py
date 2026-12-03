@@ -16,7 +16,7 @@ from rundetection.run_detection import (
     get_channel,
     main,
     process_message,
-    process_watched_files,
+    process_messages,
     start_run_detection,
     verify_archive_access,
 )
@@ -54,7 +54,7 @@ def test_process_message(
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message("some/path/nexus.nxs", pending_scheduled_jobs_queue)
+    process_message(b"some/path/nexus.nxs", pending_scheduled_jobs_queue, SimpleQueue(), is_retry=False)
 
     assert pending_scheduled_jobs_queue.get() == mock_request
     assert pending_scheduled_jobs_queue.get() == mock_additional_request
@@ -90,7 +90,7 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message("some/path/nexus.nxs", pending_scheduled_jobs_queue)
+    process_message(b"some/path/nexus.nxs", pending_scheduled_jobs_queue, SimpleQueue(), is_retry=False)
 
     assert pending_scheduled_jobs_queue.empty()
 
@@ -106,14 +106,15 @@ def test_ack_waits_for_confirmed_publication(from_failure_queue, processing_fail
     source = failure_consumer if from_failure_queue else consumer
     source.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
 
-    def process(path, notifications):
-        assert path == "/archive/run.nxs"
+    def ingest_file(path):
+        assert path == Path("/archive/run.nxs")
         if processing_fails:
             raise RuntimeError
-        for number in (1, 2):
-            request = Mock(run_number=number)
-            request.to_json_string.return_value = str(number)
-            notifications.put(request)
+        additional_request = Mock(run_number=2)
+        additional_request.to_json_string.return_value = "2"
+        request = Mock(run_number=1, will_reduce=True, additional_requests=[additional_request])
+        request.to_json_string.return_value = "1"
+        return request
 
     expected_exchange = "failed-watched-files" if processing_fails else "scheduled-jobs"
     expected_bodies = [b"/archive/run.nxs"] if processing_fails else [b"1", b"2"]
@@ -134,15 +135,16 @@ def test_ack_waits_for_confirmed_publication(from_failure_queue, processing_fail
 
     publisher.basic_publish.side_effect = publish
     with (
-        patch("rundetection.run_detection.process_message", side_effect=process),
+        patch("rundetection.run_detection.ingest", side_effect=ingest_file),
+        patch("rundetection.run_detection.InstrumentSpecification"),
         patch("rundetection.run_detection.get_channel", return_value=publisher) as get_publisher,
     ):
         if publish_error is None:
-            process_watched_files(consumer, failure_consumer)
+            process_messages(consumer, failure_consumer)
             source.basic_ack.assert_called_once_with(1)
         else:
             with pytest.raises(publish_error):
-                process_watched_files(consumer, failure_consumer)
+                process_messages(consumer, failure_consumer)
             source.basic_ack.assert_not_called()
             source.basic_nack.assert_not_called()
 
@@ -158,12 +160,12 @@ def test_ack_waits_for_both_inputs(failure_publish_succeeds):
     ingress.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/new.nxs")
     retry.basic_get.return_value = (Mock(delivery_tag=2), None, b"/archive/retry.nxs")
 
-    def process(path, notifications):
-        if path == "/archive/retry.nxs":
+    def ingest_file(path):
+        if path == Path("/archive/retry.nxs"):
             raise RuntimeError
-        request = Mock(run_number=1)
+        request = Mock(run_number=1, will_reduce=True, additional_requests=[])
         request.to_json_string.return_value = "{}"
-        notifications.put(request)
+        return request
 
     def publish_failure(*args, **kwargs):
         job_publisher.basic_publish.assert_called_once()
@@ -174,16 +176,17 @@ def test_ack_waits_for_both_inputs(failure_publish_succeeds):
 
     failure_publisher.basic_publish.side_effect = publish_failure
     with (
-        patch("rundetection.run_detection.process_message", side_effect=process),
+        patch("rundetection.run_detection.ingest", side_effect=ingest_file),
+        patch("rundetection.run_detection.InstrumentSpecification"),
         patch("rundetection.run_detection.get_channel", side_effect=[job_publisher, failure_publisher]),
     ):
         if failure_publish_succeeds:
-            process_watched_files(ingress, retry)
+            process_messages(ingress, retry)
             ingress.basic_ack.assert_called_once_with(1)
             retry.basic_ack.assert_called_once_with(2)
         else:
             with pytest.raises(NackError):
-                process_watched_files(ingress, retry)
+                process_messages(ingress, retry)
             ingress.basic_ack.assert_not_called()
             retry.basic_ack.assert_not_called()
 
@@ -201,7 +204,7 @@ def test_processing_interruption_requeues(mock_process, from_failure_queue):
     source.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
 
     with pytest.raises(InterruptedError):
-        process_watched_files(consumer, failure_consumer)
+        process_messages(consumer, failure_consumer)
 
     mock_process.assert_called_once()
     source.basic_nack.assert_called_once_with(1, requeue=True)
@@ -216,10 +219,12 @@ def test_ack_without_publication(processing_error):
     failure_consumer.basic_get.return_value = (None, None, None)
 
     with (
-        patch("rundetection.run_detection.process_message", side_effect=processing_error),
+        patch("rundetection.run_detection.ingest", side_effect=processing_error) as ingest_file,
+        patch("rundetection.run_detection.InstrumentSpecification"),
         patch("rundetection.run_detection.producer") as make_producer,
     ):
-        process_watched_files(consumer, failure_consumer)
+        ingest_file.return_value = Mock(will_reduce=False)
+        process_messages(consumer, failure_consumer)
 
     make_producer.assert_not_called()
     consumer.basic_ack.assert_called_once_with(1)
@@ -240,9 +245,7 @@ def test_start_run_detection_reconnects_after_error():
             "rundetection.run_detection.get_channel",
             side_effect=[consumer, failure_consumer, next_consumer, next_failure_consumer],
         ),
-        patch(
-            "rundetection.run_detection.process_watched_files", side_effect=[RuntimeError, KeyboardInterrupt]
-        ) as process,
+        patch("rundetection.run_detection.process_messages", side_effect=[RuntimeError, KeyboardInterrupt]) as process,
         patch("rundetection.run_detection.time.sleep", side_effect=wait_to_retry) as sleep,
     ):
         start_run_detection()
