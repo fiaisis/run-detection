@@ -90,12 +90,12 @@ def producer(queue_name: str) -> Generator[BlockingChannel, None, None]:
         yield channel
 
 
-def process_message(message: str, pending_scheduled_jobs: SimpleQueue[JobRequest]) -> None:
+def process_message(message: str, pending_scheduled_jobs_queue: SimpleQueue[JobRequest]) -> None:
     """
     Process the incoming message. If the message should result in an upstream notification, it will put the message on
     the local queue of job requests to publish
     :param message: The message to process
-    :param pending_scheduled_jobs: The local queue of job requests to publish
+    :param pending_scheduled_jobs_queue: The local queue of job requests to publish
     :return: None.
     """
     logger.info("Proccessing message: %s", message)
@@ -105,9 +105,9 @@ def process_message(message: str, pending_scheduled_jobs: SimpleQueue[JobRequest
     specification.verify(run)
     if run.will_reduce:
         logger.info("specification met for run: %s", run)
-        pending_scheduled_jobs.put(run)
+        pending_scheduled_jobs_queue.put(run)
         for request in run.additional_requests:
-            pending_scheduled_jobs.put(request)
+            pending_scheduled_jobs_queue.put(request)
     else:
         logger.info("Specification not met, skipping run: %s", run)
 
@@ -115,16 +115,16 @@ def process_message(message: str, pending_scheduled_jobs: SimpleQueue[JobRequest
 def process_next_file_message(
     channel: BlockingChannel,
     queue_name: str,
-    pending_scheduled_jobs: SimpleQueue[JobRequest],
-    pending_failed_watched_files: SimpleQueue[bytes],
+    pending_scheduled_jobs_queue: SimpleQueue[JobRequest],
+    pending_failed_watched_files_queue: SimpleQueue[bytes],
 ) -> int | None:
     """
     Read one file message and collect its job requests or a failure message for publication.
     If processing is interrupted, return the message to its source queue and raise the error.
     :param channel: The blocking channel for the source queue.
     :param queue_name: The source queue name.
-    :param pending_scheduled_jobs: The local queue for job requests.
-    :param pending_failed_watched_files: The local queue for file messages that need a retry.
+    :param pending_scheduled_jobs_queue: The local queue for job requests.
+    :param pending_failed_watched_files_queue: The local queue for file messages that need a retry.
     :return: The delivery tag to acknowledge after publishing, or None if the source queue is empty.
     """
     method_frame, _, body = channel.basic_get(queue_name)
@@ -133,7 +133,7 @@ def process_next_file_message(
 
     delivery_tag: int = method_frame.delivery_tag
     try:
-        process_message(body.decode(), pending_scheduled_jobs)
+        process_message(body.decode(), pending_scheduled_jobs_queue)
     except InterruptedError:
         logger.info("Process interrupted, nacking message %s", delivery_tag)
         channel.basic_nack(delivery_tag, requeue=True)
@@ -144,7 +144,7 @@ def process_next_file_message(
         else:
             logger.exception("Problem processing message: %s", body)
             if body:
-                pending_failed_watched_files.put(body)
+                pending_failed_watched_files_queue.put(body)
 
     return delivery_tag
 
@@ -160,22 +160,25 @@ def process_watched_files(
     :param failed_watched_files_channel: The blocking channel for previously failed file messages.
     :return: None.
     """
-    pending_scheduled_jobs: SimpleQueue[JobRequest] = SimpleQueue()
-    pending_failed_watched_files: SimpleQueue[bytes] = SimpleQueue()
+    pending_scheduled_jobs_queue: SimpleQueue[JobRequest] = SimpleQueue()
+    pending_failed_watched_files_queue: SimpleQueue[bytes] = SimpleQueue()
     ingress_tag = process_next_file_message(
-        watched_files_channel, WATCHED_FILES_QUEUE_NAME, pending_scheduled_jobs, pending_failed_watched_files
+        watched_files_channel,
+        WATCHED_FILES_QUEUE_NAME,
+        pending_scheduled_jobs_queue,
+        pending_failed_watched_files_queue,
     )
     failure_tag = process_next_file_message(
         failed_watched_files_channel,
         FAILED_WATCHED_FILES_QUEUE_NAME,
-        pending_scheduled_jobs,
-        pending_failed_watched_files,
+        pending_scheduled_jobs_queue,
+        pending_failed_watched_files_queue,
     )
 
     publish_messages(
-        pending_scheduled_jobs, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
+        pending_scheduled_jobs_queue, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
     )
-    publish_messages(pending_failed_watched_files, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
+    publish_messages(pending_failed_watched_files_queue, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
 
     if ingress_tag is not None:
         watched_files_channel.basic_ack(ingress_tag)

@@ -34,7 +34,7 @@ def test_process_message(
     :param mock_ingest: Mock ingest function
     :return: None.
     """
-    pending_scheduled_jobs = SimpleQueue()
+    pending_scheduled_jobs_queue = SimpleQueue()
     mock_additional_request = MagicMock(spec=JobRequest)
     mock_request = JobRequest(
         1,
@@ -54,10 +54,10 @@ def test_process_message(
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message("some/path/nexus.nxs", pending_scheduled_jobs)
+    process_message("some/path/nexus.nxs", pending_scheduled_jobs_queue)
 
-    assert pending_scheduled_jobs.get() == mock_request
-    assert pending_scheduled_jobs.get() == mock_additional_request
+    assert pending_scheduled_jobs_queue.get() == mock_request
+    assert pending_scheduled_jobs_queue.get() == mock_additional_request
 
 
 @patch("rundetection.run_detection.ingest")
@@ -69,7 +69,7 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     :param mock_ingest: Mock ingest function
     :return: None.
     """
-    pending_scheduled_jobs = SimpleQueue()
+    pending_scheduled_jobs_queue = SimpleQueue()
     mock_additional_request = MagicMock(spec=JobRequest)
     mock_request = JobRequest(
         1,
@@ -90,9 +90,9 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     mock_spec = Mock()
     mock_instrument_spec.return_value = mock_spec
 
-    process_message("some/path/nexus.nxs", pending_scheduled_jobs)
+    process_message("some/path/nexus.nxs", pending_scheduled_jobs_queue)
 
-    assert pending_scheduled_jobs.empty()
+    assert pending_scheduled_jobs_queue.empty()
 
 
 @pytest.mark.parametrize("from_failure_queue", [False, True])
