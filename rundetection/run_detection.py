@@ -172,11 +172,15 @@ def process_messages(watched_files_channel: BlockingChannel, failed_watched_file
             pending_failed_watched_files.append(result.retry_message)
         pending_acknowledgments.append((channel, delivery_tag))
 
+    # Publish scheduled job requests to RabbitMQ.
     publish_messages(
         pending_scheduled_jobs, SCHEDULED_JOBS_QUEUE_NAME, lambda request: request.to_json_string().encode()
     )
+
+    # Publish failed file messages to RabbitMQ for retry.
     publish_messages(pending_failed_watched_files, FAILED_WATCHED_FILES_QUEUE_NAME, lambda body: body)
 
+    # Acknowledge the inputs once RabbitMQ has confirmed both sets of outputs.
     for channel, delivery_tag in pending_acknowledgments:
         channel.basic_ack(delivery_tag)
 
