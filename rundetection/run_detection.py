@@ -114,23 +114,9 @@ def process_message(message: str, notification_queue: SimpleQueue[JobRequest]) -
 
 def process_delivery(channel: BlockingChannel, queue_name: str) -> None:
     """
-    Take one file message from the source queue and decide when RabbitMQ can remove it.
-
-    The message contains a path to an instrument data file. Read the file and check whether the
-    run qualifies for reduction. Send any resulting jobs to the reduction queue. If reading or
-    checking the file fails, send its path to the failure queue so the service can try it again
-    later. The exception is a new file with a reduction metadata error, which is logged and skipped.
-
-    An acknowledgment tells RabbitMQ that it can remove the original message. Send it only
-    after RabbitMQ confirms it received every job or the failure message. If publishing fails,
-    the original stays unacknowledged. Closing the consumer connection makes it available
-    for RabbitMQ to deliver again.
-
-    If file processing raises InterruptedError, tell RabbitMQ to make the original message
-    available again on the same queue, then raise the error so the caller stops this pass.
-    Acknowledgment is immediate for a run that needs no reduction or a file skipped due to
-    an ingress reduction metadata error.
-
+    Process one file message. Acknowledge it so RabbitMQ can remove it once any jobs or failure message
+    have been published and confirmed. If publishing fails, RabbitMQ can deliver the original again
+    when the connection closes. If processing is interrupted, return the message to the same queue and raise the error.
     :param channel: The blocking channel used to read from the source queue.
     :param queue_name: The source queue name.
     :return: None.
@@ -170,13 +156,8 @@ def process_delivery(channel: BlockingChannel, queue_name: str) -> None:
 
 def process_messages(channel: BlockingChannel, failure_channel: BlockingChannel) -> None:
     """
-    Check for at most one new file and one file awaiting a retry.
-
-    Check the ingress queue for a new file first, then check the failure queue for a file
-    that previously failed processing. An empty queue is skipped. Each message is handled
-    through publication and acknowledgment before checking the next queue. If processing
-    is interrupted or publication fails, the error passes to the caller and this pass ends.
-
+    Process at most one new file from the ingress queue, then one retry from the failure queue.
+    Skip an empty queue and stop the current pass if either delivery raises an error.
     :param channel: The blocking channel for new file messages.
     :param failure_channel: The blocking channel for previously failed file messages.
     :return: None.
