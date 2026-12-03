@@ -20,7 +20,7 @@ from rundetection.rules.enginx_rules import build_enginx_run_number_cycle_map
 from rundetection.specifications import InstrumentSpecification
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
     from pika.adapters.blocking_connection import BlockingChannel  # type: ignore
 
@@ -163,8 +163,8 @@ def process_messages(channel: BlockingChannel, failure_channel: BlockingChannel)
     ingress_tag = process_delivery(channel, INGRESS_QUEUE_NAME, notification_queue, failure_queue)
     failure_tag = process_delivery(failure_channel, FAILURE_QUEUE_NAME, notification_queue, failure_queue)
 
-    process_notifications(notification_queue)
-    notify_failures(failure_queue)
+    publish_messages(notification_queue, EGRESS_QUEUE_NAME, lambda request: request.to_json_string().encode())
+    publish_messages(failure_queue, FAILURE_QUEUE_NAME, lambda body: body)
 
     if ingress_tag is not None:
         channel.basic_ack(ingress_tag)
@@ -172,42 +172,25 @@ def process_messages(channel: BlockingChannel, failure_channel: BlockingChannel)
         failure_channel.basic_ack(failure_tag)
 
 
-def process_notifications(notification_queue: SimpleQueue[JobRequest]) -> None:
+def publish_messages[Message](
+    messages: SimpleQueue[Message], queue_name: str, encode: Callable[[Message], bytes]
+) -> None:
     """
-    Drain the job queue and wait for RabbitMQ to confirm each publication.
-    :param notification_queue: The local queue of job requests to publish.
+    Drain the local queue and wait for RabbitMQ to confirm each publication.
+    :param messages: The local queue of messages to publish.
+    :param queue_name: The name of the destination queue and its bound exchange.
+    :param encode: The function that converts a queued message to its RabbitMQ body.
     :return: None.
     """
-    if notification_queue.empty():
+    if messages.empty():
         return
 
-    with producer(EGRESS_QUEUE_NAME) as channel:
-        while not notification_queue.empty():
-            detected_run = notification_queue.get()
-            logger.info("Sending notification for run: %s", detected_run.run_number)
+    with producer(queue_name) as channel:
+        while not messages.empty():
+            body = encode(messages.get())
+            logger.info("Publishing message to %s", queue_name)
             channel.basic_publish(
-                EGRESS_QUEUE_NAME,
-                "",
-                detected_run.to_json_string().encode(),
-                properties=BasicProperties(delivery_mode=DeliveryMode.Persistent),
-                mandatory=True,
-            )
-
-
-def notify_failures(failure_queue: SimpleQueue[bytes]) -> None:
-    """
-    Publish file messages to the failure queue for retry and wait for RabbitMQ to confirm each publication.
-    :param failure_queue: The local queue of failed file messages to publish.
-    :return: None.
-    """
-    if failure_queue.empty():
-        return
-
-    with producer(FAILURE_QUEUE_NAME) as channel:
-        while not failure_queue.empty():
-            body = failure_queue.get()
-            channel.basic_publish(
-                FAILURE_QUEUE_NAME,
+                queue_name,
                 "",
                 body,
                 properties=BasicProperties(delivery_mode=DeliveryMode.Persistent),
