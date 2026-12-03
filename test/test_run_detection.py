@@ -7,17 +7,16 @@ from queue import SimpleQueue
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from pika import DeliveryMode
+from pika.exceptions import NackError, UnroutableError
 
 from rundetection.exceptions import ReductionMetadataError
 from rundetection.ingestion.ingest import JobRequest
 from rundetection.run_detection import (
     get_channel,
     main,
-    notify_failures,
     process_message,
     process_messages,
-    process_notifications,
-    producer,
     start_run_detection,
     verify_archive_access,
 )
@@ -96,180 +95,121 @@ def test_process_message_no_notification(mock_instrument_spec, mock_ingest):
     assert notification_queue.empty()
 
 
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_success_acks(mock_process):
-    """
-    Test each message is processed and acked on the ingress channel
-    :param mock_process: Mock process messages function
-    :return: None.
-    """
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    method_frame = MagicMock()
-    body = b"message_body"
-    channel.basic_get.return_value = (method_frame, None, body)
-    failure_channel.basic_get.return_value = (None, None, None)
+@pytest.mark.parametrize("from_failure_queue", [False, True])
+@pytest.mark.parametrize("processing_fails", [False, True])
+@pytest.mark.parametrize("publish_error", [None, KeyboardInterrupt, NackError, UnroutableError])
+def test_ack_waits_for_confirmed_publication(from_failure_queue, processing_fails, publish_error):
+    """Keep each source delivery unacked until its jobs or failure message are confirmed."""
+    consumer, failure_consumer, publisher = Mock(), Mock(), Mock()
+    consumer.basic_get.return_value = (None, None, None)
+    failure_consumer.basic_get.return_value = (None, None, None)
+    source = failure_consumer if from_failure_queue else consumer
+    source.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
 
-    notification_queue = Mock()
-    failure_queue = SimpleQueue()
+    def process(path, notifications):
+        assert path == "/archive/run.nxs"
+        if processing_fails:
+            raise RuntimeError
+        for number in (1, 2):
+            request = Mock(run_number=number)
+            request.to_json_string.return_value = str(number)
+            notifications.put(request)
 
-    process_messages(channel, failure_channel, notification_queue, failure_queue)
+    expected_exchange = "failed-watched-files" if processing_fails else "scheduled-jobs"
+    expected_bodies = [b"/archive/run.nxs"] if processing_fails else [b"1", b"2"]
+    published = []
 
-    channel.basic_get.assert_called_once()
-    mock_process.assert_any_call(body.decode(), notification_queue)
-    channel.basic_ack.assert_called_once_with(method_frame.delivery_tag)
+    def publish(exchange, routing_key, body, *, properties, mandatory):
+        source.basic_ack.assert_not_called()
+        publisher.confirm_delivery.assert_called_once_with()
+        assert exchange == expected_exchange
+        assert routing_key == ""
+        assert mandatory
+        assert properties.delivery_mode == DeliveryMode.Persistent.value
+        published.append(body)
+        if publish_error and body == expected_bodies[-1]:
+            if publish_error is KeyboardInterrupt:
+                raise KeyboardInterrupt
+            raise publish_error([])
+
+    publisher.basic_publish.side_effect = publish
+    with (
+        patch("rundetection.run_detection.process_message", side_effect=process),
+        patch("rundetection.run_detection.get_channel", return_value=publisher) as get_publisher,
+    ):
+        if publish_error is None:
+            process_messages(consumer, failure_consumer)
+            source.basic_ack.assert_called_once_with(1)
+        else:
+            with pytest.raises(publish_error):
+                process_messages(consumer, failure_consumer)
+            source.basic_ack.assert_not_called()
+            source.basic_nack.assert_not_called()
+
+    assert published == expected_bodies
+    get_publisher.assert_called_once_with(expected_exchange, expected_exchange)
+    publisher.connection.close.assert_called_once_with()
 
 
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_generic_exception_puts_on_failure_queue_and_acks(mock_process):
-    """On generic Exception, the message is acked on the ingress channel and put on the failure_queue."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    method_frame = MagicMock()
-    body = b"message_body"
-
-    channel.basic_get.return_value = (method_frame, None, body)
-    failure_channel.basic_get.return_value = (None, None, None)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-    mock_process.side_effect = RuntimeError
-
-    process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    channel.basic_get.assert_called_once()
-    mock_process.assert_any_call(body.decode(), notification_queue)
-    channel.basic_ack.assert_called_once_with(method_frame.delivery_tag)
-    # Failure message put on failure queue
-    assert not failure_queue.empty()
-    assert failure_queue.get() == body.decode()
-
-
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_interruptederror_nacks_and_raises(mock_process):
-    """On InterruptedError, nack on the ingress channel and re-raise to break the main loop."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    method_frame = MagicMock()
-    method_frame.delivery_tag = "tag1"
-    body = b"message_body"
-
-    channel.basic_get.return_value = (method_frame, None, body)
-    failure_channel.basic_get.return_value = (None, None, None)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-    mock_process.side_effect = InterruptedError
+@pytest.mark.parametrize("from_failure_queue", [False, True])
+@patch("rundetection.run_detection.process_message", side_effect=InterruptedError)
+def test_processing_interruption_requeues(mock_process, from_failure_queue):
+    """Requeue interrupted deliveries from either input."""
+    consumer, failure_consumer = Mock(), Mock()
+    consumer.basic_get.return_value = (None, None, None)
+    failure_consumer.basic_get.return_value = (None, None, None)
+    source = failure_consumer if from_failure_queue else consumer
+    source.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
 
     with pytest.raises(InterruptedError):
-        process_messages(channel, failure_channel, notification_queue, failure_queue)
+        process_messages(consumer, failure_consumer)
 
-    channel.basic_nack.assert_called_once_with(method_frame.delivery_tag)
-    channel.basic_ack.assert_not_called()
-
-
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_raises_metadataerror_still_acks(mock_process):
-    """Test messages are still acked after ReductionMetadataError in processing"""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    method_frame = MagicMock()
-    body = b"message_body"
-
-    channel.basic_get.return_value = (method_frame, None, body)
-    failure_channel.basic_get.return_value = (None, None, None)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-    mock_process.side_effect = ReductionMetadataError
-
-    process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    channel.basic_get.assert_called_once()
-    mock_process.assert_any_call(body.decode(), notification_queue)
-    channel.basic_ack.assert_called_once_with(method_frame.delivery_tag)
+    mock_process.assert_called_once()
+    source.basic_nack.assert_called_once_with(1, requeue=True)
+    source.basic_ack.assert_not_called()
 
 
-def test_process_messages_empty_queues_do_nothing():
-    """Test empty queues do not result in any acks/nacks or errors."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-
-    channel.basic_get.return_value = (None, None, None)
-    failure_channel.basic_get.return_value = (None, None, None)
-
-    notification_queue = Mock()
-    failure_queue = SimpleQueue()
-
-    with patch("rundetection.run_detection.process_message") as mock_process:
-        process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    channel.basic_get.assert_called_once()
-    failure_channel.basic_get.assert_called_once()
-    channel.basic_ack.assert_not_called()
-    mock_process.assert_not_called()
-
-
-@patch("rundetection.run_detection.producer")
-def test_process_notifications(mock_producer):
-    """
-    Tests messages in the notification queue are produced by the producer
-    :return: None.
-    """
-    detected_run_1 = MagicMock()
-    detected_run_1.run_number = "1"
-    detected_run_1.to_json_string.return_value = '{"run_number": "1"}'
-
-    detected_run_2 = MagicMock()
-    detected_run_2.run_number = "2"
-    detected_run_2.to_json_string.return_value = '{"run_number": "2"}'
-
-    notification_queue = SimpleQueue()
-    notification_queue.put(detected_run_1)
-    notification_queue.put(detected_run_2)
-
-    channel = MagicMock()
-    mock_producer.return_value.__enter__.return_value = channel
-
-    # Call function
-    process_notifications(notification_queue)
-
-    channel.basic_publish.assert_any_call("scheduled-jobs", "", b'{"run_number": "1"}')
-    channel.basic_publish.assert_any_call("scheduled-jobs", "", b'{"run_number": "2"}')
-
-    # Assert the queue is empty
-    assert notification_queue.empty()
-
-
-def test_start_run_detection():
-    """Mock run detection start up, verifying two channels, two queues, and notify_failures call."""
-    consumer_channel = Mock()
-    failure_channel = Mock()
-
-    notification_q_mock = Mock()
-    failure_q_mock = Mock()
+@pytest.mark.parametrize("processing_error", [None, ReductionMetadataError])
+def test_ack_without_publication(processing_error):
+    """A non-reducible ingress delivery can be acknowledged immediately."""
+    consumer, failure_consumer = Mock(), Mock()
+    consumer.basic_get.return_value = (Mock(delivery_tag=1), None, b"/archive/run.nxs")
+    failure_consumer.basic_get.return_value = (None, None, None)
 
     with (
-        pytest.raises(InterruptedError),
+        patch("rundetection.run_detection.process_message", side_effect=processing_error),
+        patch("rundetection.run_detection.producer") as make_producer,
+    ):
+        process_messages(consumer, failure_consumer)
+
+    make_producer.assert_not_called()
+    consumer.basic_ack.assert_called_once_with(1)
+    failure_consumer.basic_ack.assert_not_called()
+
+
+def test_start_run_detection_reconnects_after_error():
+    """Close both input connections before retrying the processing loop."""
+    consumer, failure_consumer, next_consumer, next_failure_consumer = (Mock() for _ in range(4))
+
+    def wait_to_retry(_seconds):
+        consumer.connection.close.assert_called_once_with()
+        failure_consumer.connection.close.assert_called_once_with()
+
+    with (
+        pytest.raises(KeyboardInterrupt),
         patch(
-            "rundetection.run_detection.get_channel", side_effect=[consumer_channel, failure_channel]
-        ) as mock_get_channel,
-        patch("rundetection.run_detection.process_messages") as mock_proc_messages,
-        patch("rundetection.run_detection.process_notifications") as mock_proc_notifications,
-        patch("rundetection.run_detection.notify_failures") as mock_notify_failures,
-        patch("rundetection.run_detection.SimpleQueue", side_effect=[notification_q_mock, failure_q_mock]),
-        patch("rundetection.run_detection.time.sleep", side_effect=InterruptedError),
+            "rundetection.run_detection.get_channel",
+            side_effect=[consumer, failure_consumer, next_consumer, next_failure_consumer],
+        ),
+        patch("rundetection.run_detection.process_messages", side_effect=[RuntimeError, KeyboardInterrupt]) as process,
+        patch("rundetection.run_detection.time.sleep", side_effect=wait_to_retry) as sleep,
     ):
         start_run_detection()
 
-    # Two channels created
-    mock_get_channel.assert_any_call("watched-files", "watched-files")
-    mock_get_channel.assert_any_call("failed-watched-files", "failed-watched-files")
-
-    # Loop calls
-    mock_proc_messages.assert_called_with(consumer_channel, failure_channel, notification_q_mock, failure_q_mock)
-    mock_proc_notifications.assert_called_with(notification_q_mock)
-    mock_notify_failures.assert_called_with(failure_q_mock)
+    assert process.call_args_list == [((consumer, failure_consumer), {}), ((next_consumer, next_failure_consumer), {})]
+    sleep.assert_called_once_with(30)
+    next_consumer.connection.close.assert_called_once_with()
+    next_failure_consumer.connection.close.assert_called_once_with()
 
 
 @patch("rundetection.run_detection.Path")
@@ -330,20 +270,6 @@ def test_get_channel(mock_blocking_connection, mock_connection_parameters, mock_
     assert channel == mock_channel
 
 
-@patch("rundetection.run_detection.get_channel")  # Replace with actual module name
-def test_producer(mock_get_channel):
-    """Test the producer context manager."""
-    mock_channel = MagicMock()
-    mock_get_channel.return_value = mock_channel
-
-    with producer() as channel:
-        mock_get_channel.assert_called_once_with("scheduled-jobs", "scheduled-jobs")
-        assert channel == mock_channel
-
-    mock_channel.close.assert_called_once()
-    mock_channel.connection.close.assert_called_once()
-
-
 @patch("rundetection.run_detection.start_run_detection", side_effect=InterruptedError)
 @patch("rundetection.run_detection.build_enginx_run_number_cycle_map")
 @patch("rundetection.run_detection.Heartbeat")
@@ -358,91 +284,6 @@ def test_main_starts_and_stops(mock_verify, mock_heartbeat_cls, mock_build, mock
     mock_build.assert_called_once()
     mock_start.assert_called_once()
     hb_instance.stop.assert_called_once()
-
-
-@patch("rundetection.run_detection.producer")
-def test_notify_failures_publishes(mock_producer):
-    """notify_failures should publish messages from the failure_queue to the failed-watched-files queue."""
-    failure_queue = SimpleQueue()
-    failure_queue.put("/path/one.nxs")
-    failure_queue.put("/path/two.nxs")
-    channel = MagicMock()
-    mock_producer.return_value.__enter__.return_value = channel
-
-    notify_failures(failure_queue)
-
-    channel.basic_publish.assert_any_call("failed-watched-files", "", b"/path/one.nxs")
-    channel.basic_publish.assert_any_call("failed-watched-files", "", b"/path/two.nxs")
-    assert failure_queue.empty()
-
-
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_failure_channel_success_acks(mock_process):
-    """When a message is on the failure channel and processes successfully, it should ack on the failure_channel."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-
-    # No messages on ingress this run
-    channel.basic_get.return_value = (None, None, None)
-
-    method_frame = MagicMock()
-    body = b"failed_body"
-    failure_channel.basic_get.return_value = (method_frame, None, body)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-
-    process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    mock_process.assert_any_call(body.decode(), notification_queue)
-    failure_channel.basic_ack.assert_called_once_with(method_frame.delivery_tag)
-
-
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_failure_channel_interruptederror_nacks_and_raises(mock_process):
-    """Test interuptions will nack the current message and raise to break the main loop."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    channel.basic_get.return_value = (None, None, None)
-
-    method_frame = MagicMock()
-    method_frame.delivery_tag = "f1"
-    body = b"failed_body"
-    failure_channel.basic_get.return_value = (method_frame, None, body)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-
-    mock_process.side_effect = InterruptedError
-
-    with pytest.raises(InterruptedError):
-        process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    failure_channel.basic_nack.assert_called_once_with(method_frame.delivery_tag)
-
-
-@patch("rundetection.run_detection.process_message")
-def test_process_messages_failure_channel_exception_requeues_and_acks(mock_process):
-    """Test a message on the failure channel is requeded to the bottom of the failure queue and acked."""
-    channel = MagicMock()
-    failure_channel = MagicMock()
-    channel.basic_get.return_value = (None, None, None)
-
-    method_frame = MagicMock()
-    body = b"failed_body"
-    failure_channel.basic_get.return_value = (method_frame, None, body)
-
-    notification_queue = SimpleQueue()
-    failure_queue = SimpleQueue()
-
-    mock_process.side_effect = RuntimeError
-
-    process_messages(channel, failure_channel, notification_queue, failure_queue)
-
-    # The message should be put back on the failure_queue and acked on the failure channel
-    assert not failure_queue.empty()
-    assert failure_queue.get() == body.decode()
-    failure_channel.basic_ack.assert_called_once_with(method_frame.delivery_tag)
 
 
 if __name__ == "__main__":
