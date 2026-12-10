@@ -19,7 +19,7 @@ from rundetection.rules.gem_rules import (
     GEMRietveldPDFVanEmptyRule,
     GEMVanNormRule,
 )
-from rundetection.rules.imat_rules import IMATFindImagesRule, IMATNgemToFRule
+from rundetection.rules.imat_rules import IMATFindImagesRule, IMATGitShaRule, IMATNgemToFRule
 from rundetection.rules.inter_rules import InterStitchRule
 from rundetection.rules.iris_rules import IrisCalibrationRule, IrisReductionRule
 from rundetection.rules.mari_rules import MariGitShaRule, MariMaskFileRule, MariStitchRule, MariWBVANRule
@@ -135,6 +135,9 @@ def rule_factory[T](key_: str, value: T) -> Rule[Any]:  # noqa: C901, PLR0911, P
         case "imatngemtof":
             if isinstance(value, dict):
                 return IMATNgemToFRule(value)
+        case "imatgitsha":
+            if isinstance(value, str):
+                return IMATGitShaRule(value)
         case "geminputmode":
             if isinstance(value, str):
                 return GEMInputModeRule(value)
