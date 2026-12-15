@@ -9,19 +9,6 @@ if TYPE_CHECKING:
 from rundetection.rules.rule import Rule
 
 
-class GEMModeRule(Rule[str]):
-    """Rule to set the GEM mode in the job request's additional values."""
-
-    def verify(self, job_request: JobRequest) -> None:
-        """
-        Verify the rule against the job request. Sets the GEM mode in the job request's additional values.
-
-        :param job_request: The job request to verify.
-        :return: None.
-        """
-        job_request.additional_values["mode"] = self._value
-
-
 class GEMInputModeRule(Rule[str]):
     """Rule to set the GEM input mode in the job request's additional values."""
 

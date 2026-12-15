@@ -257,15 +257,32 @@ def enginx_extract(job_request: JobRequest, _: Any) -> JobRequest:
     return job_request
 
 
-def gem_extract(job_request: JobRequest, _: Any) -> JobRequest:
+def gem_extract(job_request: JobRequest, dataset: Any) -> JobRequest:
     """
     Extract additional metadata specific to the GEM instrument.
     :param job_request: JobRequest instance for which to extract additional metadata
-    :param _: Unused parameter
+    :param dataset: The dataset from which to extract metadata
     :return: JobRequest instance with updated additional metadata
     """
     job_request.additional_values["runno"] = job_request.run_number
     job_request.additional_values["cycle"] = get_cycle_string_from_path(job_request.filepath)
+
+    phase_6m = dataset.get("mantid_workspace_1").get("logs").get("Phase_6m").get("value")[0]
+    phase_9m = dataset.get("mantid_workspace_1").get("logs").get("Phase_9m").get("value")[0]
+    phase_t0 = dataset.get("mantid_workspace_1").get("logs").get("Phase_T0").get("value")[0]
+
+    pdf_6m = 0
+    pdf_t0 = 800
+    pdf_9m = 19836
+    rietveld_6m = 500
+    rietveld_t0 = 1300
+    rietveld_9m = 320
+
+    if phase_6m == pdf_6m and phase_t0 == pdf_t0 and phase_9m == pdf_9m:
+        job_request.additional_values["mode"] = "PDF"
+    elif phase_6m == rietveld_6m and phase_t0 == rietveld_t0 and phase_9m == rietveld_9m:
+        job_request.additional_values["mode"] = "Rietveld"
+
     return job_request
 
 
