@@ -1,5 +1,6 @@
 {
   "enabled": true,
   "imatfindimages": true,
-  "imatngemtof": {"start_tof": 20000, "end_tof": 85000, "bin_width": 10, "L": 56.4}
+  "imatngemtof": {"start_tof": 20000, "end_tof": 85000, "bin_width": 10, "L": 56.4},
+  "imatgitsha": "abc1234567"
 }

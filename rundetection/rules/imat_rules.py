@@ -66,6 +66,9 @@ class IMATFindImagesRule(Rule[bool]):
             job_request.additional_values["ngem"] = "false"
             job_request.additional_values["images_dir"] = str(imat_dir_path)
             job_request.additional_values["runno"] = job_request.run_number
+            # The 3D preview asset is written for reconstruction runs and nothing else, so the run being
+            # a reconstruction is the decision, made here where the data is found rather than in the script.
+            job_request.additional_values["volume_asset"] = "true"
         else:
             # Given there are no Images, let's check for an nGEM run.
             # INES is temporary here and should be adjustable via env vars. Current technical limitation forces IMAT
@@ -90,6 +93,8 @@ class IMATFindImagesRule(Rule[bool]):
                     output_path = ngem_cycle_dir.parent / f"IMAT_{cycle_year}_{cycle_num}_nxs"
                     job_request.additional_values["ngem_output_path"] = str(output_path)
                     job_request.additional_values["runno"] = job_request.run_number
+                    # Stated explicitly so an nGEM run cannot inherit the script's True default.
+                    job_request.additional_values["volume_asset"] = "false"
 
         if "ngem" not in job_request.additional_values and "recon" not in job_request.additional_values:
             # We did not find either an IMAT or nGEM detector run.
@@ -125,3 +130,20 @@ class IMATNgemToFRule(Rule[dict[str, Any]]):
         job_request.additional_values["end_tof"] = int(self._value["end_tof"])
         job_request.additional_values["bin_width"] = int(self._value["bin_width"])
         job_request.additional_values["L"] = float(self._value["L"])
+
+
+class IMATGitShaRule(Rule[str]):
+    """Insert the git sha the 3D preview writer is fetched at into the job request."""
+
+    def verify(self, job_request: JobRequest) -> None:
+        """
+        Verify the rule against the job request.
+
+        Adds the git sha to the additional values, as MARI's rule does. It reaches the script as
+        `volume_asset_ref`, the variable IMAT/reduce.py fetches IMAT/volume_asset.py at, because the
+        keys here are named after the script variable the transform writes.
+
+        :param job_request: The job request to verify.
+        :return: None.
+        """
+        job_request.additional_values["volume_asset_ref"] = self._value
