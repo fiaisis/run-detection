@@ -9,9 +9,15 @@ import pytest
 
 from rundetection.exceptions import RuleViolationError
 from rundetection.job_requests import JobRequest
-from rundetection.rules.imat_rules import IMATFindImagesRule, IMATNgemToFRule, find_correct_tomo_dir
+from rundetection.rules.imat_rules import (
+    IMATFindImagesRule,
+    IMATGitShaRule,
+    IMATNgemToFRule,
+    find_correct_tomo_dir,
+)
 
-EXPECTED_ADDITIONAL_VALUES_LEN = 4
+# recon/ngem/images_dir/runno/volume_asset, or nGEM's five.
+EXPECTED_ADDITIONAL_VALUES_LEN = 5
 RUN_NUMBER = 100
 NGEM_TOF_KEYS = ("start_tof", "end_tof", "bin_width", "L")
 NGEM_TOF_SPEC = {"start_tof": 20000, "end_tof": 85000, "bin_width": 10, "L": 56.4}
@@ -63,6 +69,7 @@ def test_imat_find_images_success(job_request):
         assert job_request.additional_values["runno"] == RUN_NUMBER
         assert job_request.additional_values["recon"] == "true"
         assert job_request.additional_values["ngem"] == "false"
+        assert job_request.additional_values["volume_asset"] == "true"
 
 
 def test_imat_find_images_tomo_first(job_request):
@@ -194,6 +201,7 @@ def test_imat_find_images_ngem_success(job_request):
         # Assertions
         assert job_request.additional_values["recon"] == "false"
         assert job_request.additional_values["ngem"] == "true"
+        assert job_request.additional_values["volume_asset"] == "false"
         assert job_request.additional_values["ngem_path"] == str(possible_path)
         expected_output_path = str(Path(tmpdirname) / "DATA" / f"IMAT_{cycle_year}_{cycle_num}_nxs")
         assert job_request.additional_values["ngem_output_path"] == expected_output_path
@@ -273,3 +281,12 @@ def test_imat_ngem_tof_rule_rejects_values_that_are_not_numbers(value, expected_
     """Test a reduction parameter which is not a number fails the run instead of reaching the script"""
     with pytest.raises(expected_error):
         IMATNgemToFRule(dict(NGEM_TOF_SPEC, start_tof=value)).verify(job_request)
+
+
+def test_imat_git_sha_rule_adds_the_ref_to_the_job_request(job_request):
+    """Test the git sha of the specification is attached as the ref the script fetches the writer at"""
+    rule = IMATGitShaRule("abc1234567")
+
+    rule.verify(job_request)
+
+    assert job_request.additional_values == {"volume_asset_ref": "abc1234567"}
