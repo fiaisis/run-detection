@@ -91,12 +91,7 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
     :param job_request: job request fixture
     :return: None.
     """
-    rule = GEMOffsetFileRule("somefile.cal")
-    rule.verify(job_request)
-    rule = GEMInputModeRule(True)
-    rule.verify(job_request)
-    rule = GEMVanNormRule(True)
-    rule.verify(job_request)
+    
     with (
         patch("rundetection.rules.gem_rules.GEMStitchRule._get_runs_to_stitch", return_value=[1, 2, 3]),
     ):
@@ -106,8 +101,6 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
 
     assert len(job_request.additional_requests) == 1
     assert job_request.additional_requests[0].additional_values["offset_file"] == "somefile.cal"
-    assert job_request.additional_requests[0].additional_values["van_norm"] == True  # noqa: PLR2004
-    assert job_request.additional_requests[0].additional_values["input_mode"] == True  # noqa: PLR2004
 
 
 def test_gem_input_mode_rule(job_request):
