@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from requests import patch
 
 from rundetection.job_requests import JobRequest
 from rundetection.rules.gem_rules import (
@@ -11,6 +12,7 @@ from rundetection.rules.gem_rules import (
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
+    GEMStitchRule,
     GEMVanNormRule,
 )
 
@@ -41,6 +43,71 @@ def job_request():
         instrument="mari",
         experiment_number="",
     )
+
+
+@pytest.fixture
+def gem_stitch_rule_true():
+    """
+    Stitch rule fixture for true
+    :return: GEMStitchRule.
+    """
+    return GEMStitchRule(value=True)
+
+
+@pytest.fixture
+def gem_stitch_rule_false():
+    """
+    Stitch rule fixture for false
+    :return: GEMStitchRule.
+    """
+    return GEMStitchRule(value=False)
+
+
+def test_gem_stitch_rule_false(job_request, gem_stitch_rule_false):
+    """Test for GEMStitchRule when value is False."""
+    gem_stitch_rule_false.verify(job_request)
+    assert not job_request.additional_requests
+
+
+def test_verify_with_single_run(gem_stitch_rule_true, job_request):
+    """
+    Test not added for single run
+    :param gem_stitch_rule_true: stitch rule fixture
+    :param job_request: job request fixture
+    :return: none.
+    """
+    with (
+        patch("rundetection.ingestion.ingest.get_run_title", return_value="Test experiment"),
+        patch("pathlib.Path.exists", return_value=False),
+    ):
+        gem_stitch_rule_true.verify(job_request)
+    assert not job_request.additional_requests
+
+
+def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
+    """
+    Test additional requests are included with other rules applied
+    :param gem_stitch_rule_true: rule fixture
+    :param job_request: job request fixture
+    :return: None.
+    """
+    rule = GEMOffsetFileRule("somefile.cal")
+    rule.verify(job_request)
+    rule = GEMInputModeRule(True)
+    rule.verify(job_request)
+    rule = GEMVanNormRule(True)
+    rule.verify(job_request)
+    with (
+        patch("rundetection.rules.gem_rules.GEMStitchRule._get_runs_to_stitch", return_value=[1, 2, 3]),
+    ):
+        rule = GEMOffsetFileRule("somefile.cal")
+        rule.verify(job_request)
+        gem_stitch_rule_true.verify(job_request)
+
+    assert len(job_request.additional_requests) == 1
+    assert job_request.additional_requests[0].additional_values["offset_file"] == "somefile.cal"
+    assert job_request.additional_requests[0].additional_values["van_norm"] == True  # noqa: PLR2004
+    assert job_request.additional_requests[0].additional_values["input_mode"] == True  # noqa: PLR2004
 
 
 def test_gem_input_mode_rule(job_request):
