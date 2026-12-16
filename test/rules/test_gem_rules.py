@@ -40,7 +40,7 @@ def job_request():
         users="",
         run_start="",
         run_end="",
-        instrument="mari",
+        instrument="gem",
         experiment_number="",
     )
 
