@@ -140,4 +140,3 @@ class GEMStitchRule(Rule[bool]):
         if len(run_numbers) > 1:
             additional_request = deepcopy(job_request)
             additional_request.additional_values["runno"] = run_numbers
-

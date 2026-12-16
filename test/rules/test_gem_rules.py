@@ -1,9 +1,9 @@
 """Test for GEM rules."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
-from unittest.mock import patch
 
 from rundetection.job_requests import JobRequest
 from rundetection.rules.gem_rules import (
@@ -91,7 +91,6 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
     :param job_request: job request fixture
     :return: None.
     """
-    
     with (
         patch("rundetection.rules.gem_rules.GEMStitchRule._get_runs_to_stitch", return_value=[1, 2, 3]),
     ):
