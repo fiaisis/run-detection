@@ -111,6 +111,7 @@ class GEMStitchRule(Rule[bool]):
         super().__init__(value)
         self.should_be_last = True
 
+    @staticmethod
     def _get_runs_to_stitch(run_path: Path, run_number: int, run_title: str) -> list[int]:
         run_numbers = []
         while run_path.exists():
