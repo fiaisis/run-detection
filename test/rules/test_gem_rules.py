@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from requests import patch
+from unittest.mock import patch
 
 from rundetection.job_requests import JobRequest
 from rundetection.rules.gem_rules import (
