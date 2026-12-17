@@ -113,7 +113,7 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
         rule.verify(job_request)
         rule = GEMStitchRule(value=True)
         rule.verify(job_request)
-        
+
     gem_stitch_rule_true.verify(job_request)
 
     assert len(job_request.additional_requests) == 1
