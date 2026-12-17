@@ -120,6 +120,28 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
     assert job_request.additional_requests[0].additional_values["offset_file"] == "somefile.cal"
 
 
+def test_get_runs_to_stitch_stops_at_different_title(tmp_path):
+    for run_number in range(2, 6):
+        (tmp_path / f"GEM{run_number}.nxs").touch()
+
+    titles = {
+        "GEM5.nxs": "Test experiment",
+        "GEM4.nxs": "Test experiment",
+        "GEM3.nxs": "Test experiment",
+        "GEM2.nxs": "Different experiment",
+    }
+
+    with patch(
+        "rundetection.rules.gem_rules.get_run_title",
+        side_effect=lambda path: titles[path.name],
+    ):
+        run_numbers = GEMStitchRule._get_runs_to_stitch(
+            tmp_path / "GEM5.nxs", 5, "Test experiment"
+        )
+
+    assert run_numbers == [5, 4, 3]
+
+
 def test_gem_input_mode_rule(job_request):
     """Test for GEMInputModeRule."""
     rule = GEMInputModeRule("Summed")
