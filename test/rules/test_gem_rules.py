@@ -121,6 +121,7 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
 
 
 def test_get_runs_to_stitch_stops_at_different_title(tmp_path):
+    """Test that _get_runs_to_stitch stops when it encounters a run with a different title."""
     for run_number in range(2, 6):
         (tmp_path / f"GEM{run_number}.nxs").touch()
 
