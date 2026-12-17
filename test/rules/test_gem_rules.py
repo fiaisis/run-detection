@@ -96,7 +96,25 @@ def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
     ):
         rule = GEMOffsetFileRule("somefile.cal")
         rule.verify(job_request)
-        gem_stitch_rule_true.verify(job_request)
+        rule = GEMInputModeRule("Summed")
+        rule.verify(job_request)
+        rule = GEMVanNormRule(True)
+        rule.verify(job_request)
+        rule = GEMDoAbsorbCorrectionsRule(True)
+        rule.verify(job_request)
+        rule = GEMMultipleScatteringRule(True)
+        rule.verify(job_request)
+        rule = GEMRietveldPDFVanEmptyRule(
+            {
+                "rietveld": {"vanadium_run_numbers": 100, "empty_run_numbers": 200},
+                "pdf": {"vanadium_run_numbers": 300, "empty_run_numbers": 400},
+            }
+        )
+        rule.verify(job_request)
+        rule = GEMStitchRule(value=True)
+        rule.verify(job_request)
+        
+    gem_stitch_rule_true.verify(job_request)
 
     assert len(job_request.additional_requests) == 1
     assert job_request.additional_requests[0].additional_values["offset_file"] == "somefile.cal"
