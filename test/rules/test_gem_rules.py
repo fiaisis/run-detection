@@ -136,9 +136,7 @@ def test_get_runs_to_stitch_stops_at_different_title(tmp_path):
         "rundetection.rules.gem_rules.get_run_title",
         side_effect=lambda path: titles[path.name],
     ):
-        run_numbers = GEMStitchRule._get_runs_to_stitch(
-            tmp_path / "GEM5.nxs", 5, "Test experiment"
-        )
+        run_numbers = GEMStitchRule._get_runs_to_stitch(tmp_path / "GEM5.nxs", 5, "Test experiment")
 
     assert run_numbers == [5, 4, 3]
 
