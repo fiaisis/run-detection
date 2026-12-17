@@ -140,3 +140,13 @@ class GEMStitchRule(Rule[bool]):
         if len(run_numbers) > 1:
             additional_request = deepcopy(job_request)
             additional_request.additional_values["runno"] = run_numbers
+            additional_request.additional_values["offset_file"] = job_request.additional_values["offset_file"]
+            additional_request.additional_values["input_mode"] = job_request.additional_values["input_mode"]
+            additional_request.additional_values["van_norm"] = job_request.additional_values["van_norm"]
+            additional_request.additional_values["do_absorb_corrections"] = job_request.additional_values["do_absorb_corrections"]
+            additional_request.additional_values["multiple_scattering"] = job_request.additional_values["multiple_scattering"]
+            additional_request.additional_values["rietveldvanrunnumbers"] = job_request.additional_values["rietveldvanrunnumbers"]
+            additional_request.additional_values["rietveldemptyrunnumbers"] = job_request.additional_values["rietveldemptyrunnumbers"]
+            additional_request.additional_values["pdfvanrunnumbers"] = job_request.additional_values["pdfvanrunnumbers"]
+            additional_request.additional_values["pdfemptyrunnumbers"] = job_request.additional_values["pdfemptyrunnumbers"]
+            job_request.additional_requests.append(additional_request)
