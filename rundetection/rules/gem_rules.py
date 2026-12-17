@@ -55,7 +55,6 @@ class GEMStitchRule(Rule[bool]):
             additional_request = deepcopy(job_request)
             additional_request.additional_values["runno"] = run_numbers
             additional_request.additional_values["offset_file"] = job_request.additional_values["offset_file"]
-            additional_request.additional_values["input_mode"] = job_request.additional_values["input_mode"]
             additional_request.additional_values["van_norm"] = job_request.additional_values["van_norm"]
             additional_request.additional_values["do_absorb_corrections"] = job_request.additional_values[
                 "do_absorb_corrections"
