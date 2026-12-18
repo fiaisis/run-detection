@@ -16,6 +16,7 @@ from rundetection.rules.enginx_rules import (
 )
 from rundetection.rules.factory import rule_factory
 from rundetection.rules.gem_rules import (
+    GEMStitchRule,
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
     GEMMultipleScatteringRule,
@@ -101,6 +102,7 @@ def assert_correct_rule(name: str, value: Any, rule_type: type[Rule]):
         ("gemvannorm", True, GEMVanNormRule),
         ("gemdoabsorbcorrections", True, GEMDoAbsorbCorrectionsRule),
         ("gemmultiplescattering", True, GEMMultipleScatteringRule),
+        ("gemstitch", True, GEMStitchRule),
         ("gemoffsetfile", "offsets_2023_cycle231.cal", GEMOffsetFileRule),
         (
             "gemrietveldpdfvanempty",

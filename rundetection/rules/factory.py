@@ -12,6 +12,7 @@ from rundetection.rules.enginx_rules import (
     EnginxVanadiumPathRule,
 )
 from rundetection.rules.gem_rules import (
+    GEMStitchRule,
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
     GEMMultipleScatteringRule,
@@ -144,6 +145,9 @@ def rule_factory[T](key_: str, value: T) -> Rule[Any]:  # noqa: C901, PLR0911, P
         case "gemvannorm":
             if isinstance(value, bool):
                 return GEMVanNormRule(value)
+        case "gemstitch":
+            if isinstance(value, bool):
+                return GEMStitchRule(value)
         case "gemdoabsorbcorrections":
             if isinstance(value, bool):
                 return GEMDoAbsorbCorrectionsRule(value)
