@@ -16,12 +16,12 @@ from rundetection.rules.enginx_rules import (
 )
 from rundetection.rules.factory import rule_factory
 from rundetection.rules.gem_rules import (
-    GEMStitchRule,
     GEMDoAbsorbCorrectionsRule,
     GEMInputModeRule,
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
+    GEMStitchRule,
     GEMVanNormRule,
 )
 from rundetection.rules.imat_rules import IMATFindImagesRule, IMATGitShaRule, IMATNgemToFRule
