@@ -1,6 +1,7 @@
 """Test for GEM rules."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -11,6 +12,7 @@ from rundetection.rules.gem_rules import (
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
+    GEMStitchRule,
     GEMVanNormRule,
 )
 
@@ -38,9 +40,105 @@ def job_request():
         users="",
         run_start="",
         run_end="",
-        instrument="mari",
+        instrument="gem",
         experiment_number="",
     )
+
+
+@pytest.fixture
+def gem_stitch_rule_true():
+    """
+    Stitch rule fixture for true
+    :return: GEMStitchRule.
+    """
+    return GEMStitchRule(value=True)
+
+
+@pytest.fixture
+def gem_stitch_rule_false():
+    """
+    Stitch rule fixture for false
+    :return: GEMStitchRule.
+    """
+    return GEMStitchRule(value=False)
+
+
+def test_gem_stitch_rule_false(job_request, gem_stitch_rule_false):
+    """Test for GEMStitchRule when value is False."""
+    gem_stitch_rule_false.verify(job_request)
+    assert not job_request.additional_requests
+
+
+def test_verify_with_single_run(gem_stitch_rule_true, job_request):
+    """
+    Test not added for single run
+    :param gem_stitch_rule_true: stitch rule fixture
+    :param job_request: job request fixture
+    :return: none.
+    """
+    with (
+        patch("rundetection.ingestion.ingest.get_run_title", return_value="Test experiment"),
+        patch("pathlib.Path.exists", return_value=False),
+    ):
+        gem_stitch_rule_true.verify(job_request)
+    assert not job_request.additional_requests
+
+
+def test_verify_multiple_runs(gem_stitch_rule_true, job_request, tmp_path):
+    """
+    Test additional requests are included with other rules applied
+    :param gem_stitch_rule_true: rule fixture
+    :param job_request: job request fixture
+    :return: None.
+    """
+    with (
+        patch("rundetection.rules.gem_rules.GEMStitchRule._get_runs_to_stitch", return_value=[1, 2, 3]),
+    ):
+        rule = GEMOffsetFileRule("somefile.cal")
+        rule.verify(job_request)
+        rule = GEMInputModeRule("Summed")
+        rule.verify(job_request)
+        rule = GEMVanNormRule(True)
+        rule.verify(job_request)
+        rule = GEMDoAbsorbCorrectionsRule(True)
+        rule.verify(job_request)
+        rule = GEMMultipleScatteringRule(True)
+        rule.verify(job_request)
+        rule = GEMRietveldPDFVanEmptyRule(
+            {
+                "rietveld": {"vanadium_run_numbers": 100, "empty_run_numbers": 200},
+                "pdf": {"vanadium_run_numbers": 300, "empty_run_numbers": 400},
+            }
+        )
+        rule.verify(job_request)
+        rule = GEMStitchRule(value=True)
+        rule.verify(job_request)
+
+    gem_stitch_rule_true.verify(job_request)
+
+    assert len(job_request.additional_requests) == 1
+    assert job_request.additional_requests[0].additional_values["offset_file"] == "somefile.cal"
+
+
+def test_get_runs_to_stitch_stops_at_different_title(tmp_path):
+    """Test that _get_runs_to_stitch stops when it encounters a run with a different title."""
+    for run_number in range(2, 6):
+        (tmp_path / f"GEM{run_number}.nxs").touch()
+
+    titles = {
+        "GEM5.nxs": "Test experiment",
+        "GEM4.nxs": "Test experiment",
+        "GEM3.nxs": "Test experiment",
+        "GEM2.nxs": "Different experiment",
+    }
+
+    with patch(
+        "rundetection.rules.gem_rules.get_run_title",
+        side_effect=lambda path: titles[path.name],
+    ):
+        run_numbers = GEMStitchRule._get_runs_to_stitch(tmp_path / "GEM5.nxs", 5, "Test experiment")
+
+    assert run_numbers == [5, 4, 3]
 
 
 def test_gem_input_mode_rule(job_request):

@@ -21,6 +21,7 @@ from rundetection.rules.gem_rules import (
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
+    GEMStitchRule,
     GEMVanNormRule,
 )
 from rundetection.rules.imat_rules import IMATFindImagesRule, IMATGitShaRule, IMATNgemToFRule
@@ -101,6 +102,7 @@ def assert_correct_rule(name: str, value: Any, rule_type: type[Rule]):
         ("gemvannorm", True, GEMVanNormRule),
         ("gemdoabsorbcorrections", True, GEMDoAbsorbCorrectionsRule),
         ("gemmultiplescattering", True, GEMMultipleScatteringRule),
+        ("gemstitch", True, GEMStitchRule),
         ("gemoffsetfile", "offsets_2023_cycle231.cal", GEMOffsetFileRule),
         (
             "gemrietveldpdfvanempty",

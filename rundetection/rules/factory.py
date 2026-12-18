@@ -17,6 +17,7 @@ from rundetection.rules.gem_rules import (
     GEMMultipleScatteringRule,
     GEMOffsetFileRule,
     GEMRietveldPDFVanEmptyRule,
+    GEMStitchRule,
     GEMVanNormRule,
 )
 from rundetection.rules.imat_rules import IMATFindImagesRule, IMATGitShaRule, IMATNgemToFRule
@@ -144,6 +145,9 @@ def rule_factory[T](key_: str, value: T) -> Rule[Any]:  # noqa: C901, PLR0911, P
         case "gemvannorm":
             if isinstance(value, bool):
                 return GEMVanNormRule(value)
+        case "gemstitch":
+            if isinstance(value, bool):
+                return GEMStitchRule(value)
         case "gemdoabsorbcorrections":
             if isinstance(value, bool):
                 return GEMDoAbsorbCorrectionsRule(value)
