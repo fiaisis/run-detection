@@ -90,7 +90,7 @@ class MariWBVANRule(Rule[int]):
     This value is manually calculated by the MARI instrument scientist once per cycle.
     """
 
-    def __init__(self, value: int):
+    def __init__(self, value: int) -> None:
         """
         Initialise cycle run information.
 

@@ -14,7 +14,7 @@ The `run-detection` service sits in the ISIS data reduction pipeline. It consume
 - **requests**: Client for the FIA API (remote instrument specifications).
 - **Pytest**: Testing framework (with `pytest-random-order` and `pytest-cov`).
 - **Ruff**: Linting and formatting.
-- **Mypy**: Type checking (run with `--strict` in CI).
+- **ty**: Type checking (run via `ty check rundetection` in CI, paired with Ruff `ANN` rules).
 - **Docker**: Containerization.
 
 ## Repository Structure
@@ -113,9 +113,9 @@ Branches should use snake_case descriptions of the work being done. Do not use c
    conda run -n run-detection pytest . --ignore test/test_e2e.py
    conda run -n run-detection ruff check .
    conda run -n run-detection ruff format .
-   conda run -n run-detection mypy --strict rundetection
+   conda run -n run-detection ty check rundetection
    ```
-   **Note**: The CI formatting workflow (`formatting_and_linting.yml`) also runs `ruff format .`, `ruff check --fix`, and `mypy --strict rundetection`, and automatically commits and pushes any fixes to your branch as a "Formatting and linting commit".
+   **Note**: The CI formatting workflow (`formatting_and_linting.yml`) also runs `ruff format .`, `ruff check --fix`, and `ty check rundetection`, and automatically commits and pushes any fixes to your branch as a "Formatting and linting commit".
 2. **PR Title**: Pull request titles should use a clear, concise description in normal grammar (e.g., `Update agent guidelines`). Do not use snake_case for PR titles.
 3. **PR Description**:
    - Linking the issue: `Closes # <Issue Number>` (If an issue number is not evident from the task, ask the user for it or confirm if there is no issue number to link).
@@ -131,7 +131,7 @@ Dependabot periodically creates pull requests (grouped as `python-packages`, `do
    - **Python/Dependency changes**: If `pyproject.toml` or Python files are modified, perform local validation:
      - Checkout the PR branch: `gh pr checkout <number>`.
      - Run the test suite: `pytest . --ignore test/test_e2e.py`.
-     - Run linting, formatting, and type checking: `ruff check .`, `ruff format .`, and `mypy --strict rundetection`.
+     - Run linting, formatting, and type checking: `ruff check .`, `ruff format .`, and `ty check rundetection`.
    - **Docker/Action changes**: If `container/Dockerfile` or `.github/workflows/` are modified, check that the actions have passed as part of the PR:
      - `gh pr checks <number>`
 4. **Approve and Merge**:
@@ -177,4 +177,4 @@ For a run to be sent downstream, the metadata of the received file must meet the
 - E2E tests (`test/test_e2e.py`) require the docker compose stack in `test/` (RabbitMQ + fake FIA API) and are excluded from the default unit test run.
 
 ### Formatting
-The project uses `Ruff` for linting and formatting (line length 120, rules in `pyproject.toml`) and `Mypy` with `--strict` on the `rundetection` package. Ensure your changes comply with both before opening a PR.
+The project uses `Ruff` for linting and formatting (line length 120, rules in `pyproject.toml`) and `ty` on the `rundetection` package. Ensure your changes comply with both before opening a PR.
