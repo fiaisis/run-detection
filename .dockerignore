@@ -1,8 +1,16 @@
+.*/
+.*
 tools/
 test/
-.*/
+scripts/
 *.txt
+*.log
+*.py[cod]
+__pycache__/
 .coverage
 venv*/
 build/
 *egg-info
+agents.md
+codecov.yml
+LICENSE
