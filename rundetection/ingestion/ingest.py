@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from h5py import File  # type: ignore
+from h5py import File
 
 from rundetection.ingestion.extracts import get_extraction_function
 from rundetection.job_requests import JobRequest

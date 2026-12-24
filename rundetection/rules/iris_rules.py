@@ -82,7 +82,7 @@ class IrisCalibrationRule(Rule[dict[str, str]]):
     analyser are set in the job_request.additional_values.
     """
 
-    def __init__(self, value: dict[str, str]):
+    def __init__(self, value: dict[str, str]) -> None:
         """
         Initialize the IrisCalibrationRule.
 

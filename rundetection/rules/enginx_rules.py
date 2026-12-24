@@ -73,7 +73,7 @@ class EnginxBasePathRule(Rule[int | str]):
         m = re.search(r"(\d+)$", s)
         if not m:
             raise ValueError(f"Invalid ceria run number: {value!r}")
-        return m.group(1)
+        return str(m.group(1))
 
     @classmethod
     def _find_path(cls, run: str) -> Path | None:

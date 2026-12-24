@@ -56,6 +56,6 @@ jobs:
           git commit -m "Formatting and linting commit" || true
           git push
 
-      - name: Run mypy
+      - name: Run ty
         run: |
-          mypy --strict rundetection
+          ty check rundetection

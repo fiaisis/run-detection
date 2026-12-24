@@ -22,7 +22,7 @@ class Rule[T](ABC):
         """
         return isinstance(other, type(self)) and self._value == other._value
 
-    def __init__(self, value: T):
+    def __init__(self, value: T) -> None:
         """
         Initialize a new Rule instance.
 

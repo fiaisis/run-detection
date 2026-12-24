@@ -234,7 +234,7 @@ class SansUserFile(Rule[str]):
     This rule sets up the user file path and determines if transmission and scatter files are the same.
     """
 
-    def __init__(self, value: str):
+    def __init__(self, value: str) -> None:
         """
         Initialize the SansUserFile rule.
 
@@ -347,7 +347,7 @@ class SansCanFiles(Rule[bool]):
     It must be run after the scatter and transmission files have been identified.
     """
 
-    def __init__(self, value: bool):
+    def __init__(self, value: bool) -> None:
         """
         Initialize the SansCanFiles rule.
 

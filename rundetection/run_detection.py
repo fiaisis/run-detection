@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from queue import SimpleQueue
 
-from pika import BlockingConnection, ConnectionParameters, PlainCredentials  # type: ignore
+from pika import BlockingConnection, ConnectionParameters, PlainCredentials
 
 from rundetection.exceptions import ReductionMetadataError
 from rundetection.health import Heartbeat
@@ -23,7 +23,7 @@ if typing.TYPE_CHECKING:
     from collections.abc import Generator
     from typing import Any
 
-    from pika.adapters.blocking_connection import BlockingChannel  # type: ignore
+    from pika.adapters.blocking_connection import BlockingChannel
 
     from rundetection.job_requests import JobRequest
 
@@ -134,7 +134,7 @@ def process_messages(
     """
     method_frame, _, body = channel.basic_get(INGRESS_QUEUE_NAME)
 
-    if method_frame:
+    if method_frame and method_frame.delivery_tag is not None and body is not None:
         try:
             process_message(body.decode(), notification_queue)
             logger.info("Acking message %s", method_frame.delivery_tag)
@@ -155,7 +155,7 @@ def process_messages(
 
     fail_method_frame, _, fail_body = failure_channel.basic_get(FAILURE_QUEUE_NAME)
 
-    if fail_method_frame:
+    if fail_method_frame and fail_method_frame.delivery_tag is not None and fail_body is not None:
         try:
             process_message(fail_body.decode(), notification_queue)
             logger.info(
