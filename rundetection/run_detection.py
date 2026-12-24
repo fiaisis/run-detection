@@ -27,10 +27,9 @@ if typing.TYPE_CHECKING:
 
     from rundetection.job_requests import JobRequest
 
-file_handler = logging.FileHandler(filename="run-detection.log")
 stdout_handler = logging.StreamHandler(stream=sys.stdout)
 logging.basicConfig(
-    handlers=[file_handler, stdout_handler],
+    handlers=[stdout_handler],
     format="[%(asctime)s]-%(name)s-%(levelname)s: %(message)s",
     level=logging.INFO,
 )

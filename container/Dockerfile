@@ -24,8 +24,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:${PATH}"
 
 RUN groupadd --gid 10001 app \
-    && useradd --uid 10001 --gid app --no-create-home --home-dir /tmp --shell /sbin/nologin app \
-    && install -d -o 10001 -g 10001 -m 0755 /app
+    && useradd --uid 10001 --gid app --no-create-home --home-dir /tmp --shell /sbin/nologin app
 
 WORKDIR /app
 
