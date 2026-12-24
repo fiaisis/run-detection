@@ -11,6 +11,8 @@ WORKDIR /build
 COPY pyproject.toml README.md ./
 COPY rundetection ./rundetection
 
+# Install into a self-contained venv without pip so the runtime stage can copy
+# a single isolated directory with no pip/build tooling left behind.
 RUN python -m venv --without-pip /opt/venv \
     && python -m pip --python /opt/venv/bin/python install --no-cache-dir .
 
